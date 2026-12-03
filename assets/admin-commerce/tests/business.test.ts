@@ -148,7 +148,7 @@ test("canonical admin shell menu includes fixed core and registered extensions",
   const menu = validateAdminExtensions(adminExtensions);
   assert.deepEqual(
     menu.filter((item) => !coreAdminMenuItems.some((core) => core.id === item.id)).map((item) => item.id),
-    ['products', 'orders', 'shipping', 'marketing'],
+    ['products', 'analytics', 'orders', 'shipping', 'marketing'],
   );
   for (const id of ["overview", "roles", "administrators", "logs", "settings", "seo", "password"]) {
     assert.ok(menu.some((item) => item.id === id), id);
@@ -157,4 +157,70 @@ test("canonical admin shell menu includes fixed core and registered extensions",
     () => validateAdminExtensions([{ id: "bad", permissions: [], menuItems: [{ id: "settings", label: "Duplicate", order: 1 }] }]),
     /Duplicate or reserved/,
   );
+});
+
+test("product import and analytics routes enforce permissions and dry-run", async () => {
+  const { businessAdmin } = await import("../lib/business-admin");
+  const actor = (permissions: string[]) => ({
+    id: "import-actor",
+    email: "import-actor@example.test",
+    name: "Importer",
+    roleId: null,
+    role: "Test",
+    permissions,
+  });
+  const csv = [
+    "handle,title,category,sku,size,color,price,stock",
+    "api-import,API imported,Misc,API-IMP-1,M,Black,12.00,4",
+  ].join("\n");
+  const post = (bodyValue: unknown) =>
+    new Request("http://localhost/api/admin/products/import", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(bodyValue),
+    });
+
+  // Template, preview and apply all require catalog.manage.
+  await assert.rejects(
+    () => businessAdmin(new Request("http://localhost/api/admin/products/import/template"), ["admin", "products", "import", "template"], actor(["catalog.view"])),
+    /permission/,
+  );
+  await assert.rejects(
+    () => businessAdmin(post({ csv, dryRun: true }), ["admin", "products", "import"], actor(["catalog.view"])),
+    /permission/,
+  );
+  const template = await businessAdmin(
+    new Request("http://localhost/api/admin/products/import/template"),
+    ["admin", "products", "import", "template"],
+    actor(["catalog.manage"]),
+  );
+  assert.match(await template!.text(), /^handle,title,description,category,sku/);
+
+  const preview = await businessAdmin(post({ csv, dryRun: true }), ["admin", "products", "import"], actor(["catalog.manage"]));
+  const previewData = await preview!.json();
+  assert.equal(previewData.import.summary.created, 1);
+  assert.equal((await db.select().from(schema.variants).where(eq(schema.variants.sku, "API-IMP-1"))).length, 0);
+
+  const applied = await businessAdmin(post({ csv }), ["admin", "products", "import"], actor(["catalog.manage"]));
+  assert.equal((await applied!.json()).import.summary.created, 1);
+  assert.equal((await db.select().from(schema.variants).where(eq(schema.variants.sku, "API-IMP-1"))).length, 1);
+
+  // Analytics requires orders.view and only accepts 7/30 day ranges.
+  await assert.rejects(
+    () => businessAdmin(new Request("http://localhost/api/admin/analytics?days=7"), ["admin", "analytics"], actor(["catalog.view"])),
+    /permission/,
+  );
+  await assert.rejects(
+    () => businessAdmin(new Request("http://localhost/api/admin/analytics?days=14"), ["admin", "analytics"], actor(["orders.view"])),
+    /7 or 30/,
+  );
+  const analytics = await businessAdmin(
+    new Request("http://localhost/api/admin/analytics?days=7"),
+    ["admin", "analytics"],
+    actor(["orders.view"]),
+  );
+  const analyticsData = await analytics!.json();
+  assert.equal(analyticsData.analytics.days, 7);
+  assert.ok(analyticsData.analytics.ordersCount >= 1);
+  assert.match(analyticsData.analytics.definitions.revenue, /PAID and SHIPPED/);
 });

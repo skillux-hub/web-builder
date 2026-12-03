@@ -1,6 +1,13 @@
 import { products, saveProduct, changeOrder, listOrders, publicOrder } from "./commerce";
 import { audit, authorize, type Actor } from "./governance";
 import { body } from "./http";
+import { BusinessError } from "./errors";
+import { storeAnalytics } from "./analytics";
+import {
+  importProducts,
+  importTemplateCsv,
+  previewProductImport,
+} from "./product-import";
 import {
   buyShipmentLabel,
   createMarketingBroadcast,
@@ -37,6 +44,50 @@ export async function businessAdmin(
     const product = await saveProduct(await body(request));
     await audit(actor, "product.save", product.id);
     return reply({ product });
+  }
+  // Product CSV import (generic template / Shopify / WooCommerce exports).
+  // Template and dry-run preview require the same catalog.manage permission
+  // as applying the import; the CSV travels as JSON text (upload is read
+  // client-side), capped just above the importer's own 1 MB limit.
+  if (route === "admin/products/import/template" && method === "GET") {
+    authorize(actor, "catalog.manage");
+    return new Response(importTemplateCsv(), {
+      headers: {
+        "content-type": "text/csv; charset=utf-8",
+        "content-disposition": 'attachment; filename="product-import-template.csv"',
+        "cache-control": "no-store",
+      },
+    });
+  }
+  if (route === "admin/products/import" && method === "POST") {
+    authorize(actor, "catalog.manage");
+    const input = await body(request, 1_100_000);
+    if (input.dryRun === true) {
+      return reply({ import: await previewProductImport(input.csv) });
+    }
+    const result = await importProducts(input.csv);
+    await audit(actor, "product.import", result.format, {
+      created: result.summary.created,
+      updated: result.summary.updated,
+      skipped: result.summary.skipped,
+      errors: result.summary.errorCount,
+    });
+    return reply({ import: result });
+  }
+  // Store analytics from local orders/refunds/inventory (no traffic data).
+  if (route === "admin/analytics" && method === "GET") {
+    authorize(actor, "orders.view");
+    const params = new URL(request.url).searchParams;
+    const days = params.get("days") ?? "30";
+    if (days !== "7" && days !== "30") {
+      throw new BusinessError("Analytics range must be 7 or 30 days");
+    }
+    return reply({
+      analytics: await storeAnalytics({
+        days: Number(days),
+        lowStockThreshold: params.get("lowStockThreshold") ?? undefined,
+      }),
+    });
   }
   if (route === "admin/orders" && method === "GET") {
     authorize(actor, "orders.view");

@@ -8,6 +8,6 @@
     "admin@1.0.0"
   ],
   "adminArchitecture": "fixed-canonical",
-  "builderSync": "synced from skillux-builder c9d8630",
+  "builderSync": "synced from skillux-builder d2a4301",
   "commerceOps": "easyship+resend+returns+paypal/stripe-refunds (env-gated, fail-closed)"
 }

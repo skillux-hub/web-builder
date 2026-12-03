@@ -1,7 +1,33 @@
 "use client";
 import { useEffect, useState, type FormEvent } from "react";
-import { api, money, tr, type Order, type Product } from "@/lib/ui";
+import { api, basePath, money, tr, type Order, type Product } from "@/lib/ui";
 import { allowed } from "@/lib/permissions";
+
+type ImportRow = {
+  row: number; sku: string; title: string; size: string; color: string;
+  priceMinor: number | null; stock: number | null; category: string;
+  action: "create" | "update" | "skip" | "error"; messages: string[];
+};
+type ImportResult = {
+  format: string; dryRun: boolean; truncated: boolean;
+  summary: {
+    totalRows: number; productCount: number; variantCount: number;
+    created: number; updated: number; skipped: number; errorCount: number;
+    productsCreated: number; productsUpdated: number;
+  };
+  rows: ImportRow[]; errors: ImportRow[];
+};
+type Analytics = {
+  days: number; ordersCount: number; revenueOrderCount: number;
+  grossRevenueMinor: number; refundedMinor: number; netRevenueMinor: number;
+  averageOrderValueMinor: number; refundCount: number;
+  statusCounts: { pending: number; paid: number; shipped: number; cancelled: number; paymentFailed: number; refunded: number };
+  topProducts: { sku: string; name: string; quantity: number; revenueMinor: number }[];
+  topProductsByRevenue: { sku: string; name: string; quantity: number; revenueMinor: number }[];
+  lowStockThreshold: number; lowStockCount: number;
+  lowStock: { productName: string; sku: string; size: string; color: string; stock: number }[];
+  recentOrders: { id: string; customerName: string; status: string; total: number; itemCount: number; createdAt: string }[];
+};
 
 type Draft = {
   id?: string;
@@ -41,6 +67,12 @@ export function CommerceAdminPanel({
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [importCsv, setImportCsv] = useState("");
+  const [importPreview, setImportPreview] = useState<ImportResult | null>(null);
+  const [previewedCsv, setPreviewedCsv] = useState("");
+  const [importResult, setImportResult] = useState<ImportResult | null>(null);
+  const [analyticsDays, setAnalyticsDays] = useState<7 | 30>(30);
+  const [analytics, setAnalytics] = useState<Analytics | null>(null);
 
   async function refresh() {
     const [p, o, sh, rt, ct] = await Promise.all([
@@ -60,6 +92,60 @@ export function CommerceAdminPanel({
     if (permissions.length) refresh().catch((e) => setError(e.message));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [permissions.join(","), tab]);
+  useEffect(() => {
+    if (tab === "analytics" && allowed(permissions, "orders.view")) {
+      api(`admin/analytics?days=${analyticsDays}`)
+        .then((data) => setAnalytics(data.analytics))
+        .catch((e) => setError(e.message));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, analyticsDays, permissions.join(",")]);
+
+  async function downloadTemplate() {
+    setError("");
+    try {
+      const response = await fetch(`${basePath}/api/admin/products/import/template`);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "product-import-template.csv";
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  async function runImport(dryRun: boolean) {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const data = await api("admin/products/import", {
+        method: "POST",
+        body: JSON.stringify({ csv: importCsv, dryRun }),
+      });
+      if (dryRun) {
+        setImportPreview(data.import);
+        setPreviewedCsv(importCsv);
+        setImportResult(null);
+      } else {
+        setImportResult(data.import);
+        setImportPreview(null);
+        setMessage(tr("导入完成", "Import finished"));
+        await refresh();
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const importSummaryText = (result: ImportResult) =>
+    tr(
+      `格式 ${result.format} · 共 ${result.summary.totalRows} 行 · 新建规格 ${result.summary.created} · 更新规格 ${result.summary.updated} · 跳过 ${result.summary.skipped} · 错误 ${result.summary.errorCount} · 新建商品 ${result.summary.productsCreated} · 更新商品 ${result.summary.productsUpdated}`,
+      `Format ${result.format} · ${result.summary.totalRows} rows · ${result.summary.created} variants created · ${result.summary.updated} updated · ${result.summary.skipped} skipped · ${result.summary.errorCount} errors · ${result.summary.productsCreated} products created · ${result.summary.productsUpdated} updated`,
+    );
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -162,6 +248,94 @@ export function CommerceAdminPanel({
               </div>
             </form>
           </div>
+        </>
+      )}
+      {tab === "products" && allowed(permissions, "catalog.manage") && (
+        <section className="panel">
+          <h2>{tr("批量导入商品（CSV）", "Import products (CSV)")}</h2>
+          <p className="muted">{tr("支持通用模板、Shopify 与 WooCommerce 导出的 CSV。价格填小数（如 19.90），按 SKU 幂等更新，重复导入不会重复建商品；图片只保存 HTTPS 或本地路径链接，不会抓取。先预览校验，确认无误再导入。", "Accepts the generic template plus Shopify and WooCommerce product exports. Prices are decimals (e.g. 19.90); variants upsert idempotently by SKU, so re-importing never duplicates products. Image URLs are stored as HTTPS/local references only and never fetched. Preview first, then confirm.")}</p>
+          <div className="row">
+            <button type="button" className="secondary" disabled={busy} onClick={downloadTemplate}>{tr("下载导入模板", "Download template")}</button>
+            <label>{tr("选择 CSV 文件", "Choose CSV file")}<input type="file" accept=".csv,text/csv" onChange={async (e) => { const file = e.target.files?.[0]; if (file) setImportCsv(await file.text()); }} /></label>
+          </div>
+          <label>{tr("或粘贴 CSV 内容", "Or paste CSV content")}<textarea rows={8} value={importCsv} onChange={(e) => setImportCsv(e.target.value)} placeholder="handle,title,description,category,sku,size,color,price,stock,image,status" /></label>
+          <div className="row">
+            <button type="button" className="secondary" disabled={busy || !importCsv.trim()} onClick={() => runImport(true)}>{tr("预览校验（不写入）", "Preview (dry run)")}</button>
+            <button type="button" disabled={busy || !importPreview || previewedCsv !== importCsv} onClick={() => runImport(false)}>{tr("确认导入", "Confirm import")}</button>
+          </div>
+          {(importPreview || importResult) && (
+            <>
+              <p className="notice">{importSummaryText((importResult || importPreview) as ImportResult)}</p>
+              <div className="table-responsive">
+                <table>
+                  <thead><tr><th>{tr("行", "Row")}</th><th>SKU</th><th>{tr("商品", "Product")}</th><th>{tr("规格", "Variant")}</th><th>{tr("价格", "Price")}</th><th>{tr("库存", "Stock")}</th><th>{tr("结果", "Action")}</th><th>{tr("说明", "Notes")}</th></tr></thead>
+                  <tbody>
+                    {((importResult || importPreview) as ImportResult).rows.map((row) => (
+                      <tr key={row.row}>
+                        <td>{row.row}</td><td>{row.sku}</td><td>{row.title}</td>
+                        <td>{row.size}/{row.color}</td>
+                        <td>{row.priceMinor === null ? "—" : money(row.priceMinor)}</td>
+                        <td>{row.stock ?? "—"}</td>
+                        <td>{row.action}</td>
+                        <td>{row.messages.join("; ")}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {((importResult || importPreview) as ImportResult).truncated && <p className="muted">{tr("仅显示前 200 行，汇总数字覆盖全部行。", "Showing the first 200 rows; summary counts cover the whole file.")}</p>}
+            </>
+          )}
+        </section>
+      )}
+      {tab === "analytics" && allowed(permissions, "orders.view") && (
+        <>
+          <h1>{tr("店铺数据", "Store analytics")}</h1>
+          <div className="row">
+            {([7, 30] as const).map((days) => (
+              <button key={days} type="button" className={analyticsDays === days ? "" : "secondary"} disabled={busy} onClick={() => setAnalyticsDays(days)}>{tr(`近 ${days} 天`, `Last ${days} days`)}</button>
+            ))}
+          </div>
+          <p className="notice">{tr("收入只统计已付款/已发货订单；待付款、已取消、付款失败不计入。退款为该时段内完成的退款，净收入 = 收入 − 退款。数据来自本店订单与库存，不含访问流量。", "Revenue counts PAID/SHIPPED orders only; pending, cancelled and payment-failed orders are excluded. Refunds are completed refunds in range; net = gross − refunds. Figures come from this store's orders and inventory, with no traffic data.")}</p>
+          {!analytics && <p>{tr("加载中…", "Loading…")}</p>}
+          {analytics && (
+            <>
+              <div className="metric-grid">
+                <div className="metric-card blue"><div>{tr("订单数", "Orders")}</div><strong>{analytics.ordersCount}</strong><p>{tr(`其中已付款/已发货 ${analytics.revenueOrderCount}`, `${analytics.revenueOrderCount} paid/shipped`)}</p></div>
+                <div className="metric-card green"><div>{tr("收入", "Revenue")}</div><strong>{money(analytics.grossRevenueMinor)}</strong><p>{tr(`净收入 ${money(analytics.netRevenueMinor)}`, `Net ${money(analytics.netRevenueMinor)}`)}</p></div>
+                <div className="metric-card orange"><div>{tr("客单价", "Avg. order value")}</div><strong>{money(analytics.averageOrderValueMinor)}</strong><p>{tr("按已付款/已发货订单", "Per paid/shipped order")}</p></div>
+                <div className="metric-card red"><div>{tr("退款", "Refunds")}</div><strong>{money(analytics.refundedMinor)}</strong><p>{tr(`${analytics.refundCount} 笔已完成退款`, `${analytics.refundCount} completed`)}</p></div>
+              </div>
+              <section className="panel">
+                <h2>{tr("订单状态", "Order status")}</h2>
+                <p>{tr("待付款", "Pending")} {analytics.statusCounts.pending} · {tr("已付款", "Paid")} {analytics.statusCounts.paid} · {tr("已发货", "Shipped")} {analytics.statusCounts.shipped} · {tr("已取消", "Cancelled")} {analytics.statusCounts.cancelled} · {tr("付款失败", "Payment failed")} {analytics.statusCounts.paymentFailed} · {tr("已退款订单", "Refunded orders")} {analytics.statusCounts.refunded}</p>
+              </section>
+              <div className="columns">
+                <section className="panel">
+                  <h2>{tr("热销商品（按销量）", "Top products by quantity")}</h2>
+                  {analytics.topProducts.length ? analytics.topProducts.map((item) => (
+                    <p key={item.sku}>{item.name} · {item.sku} · ×{item.quantity} · {money(item.revenueMinor)}</p>
+                  )) : <p className="muted">{tr("该时段暂无已付款订单", "No paid orders in this range")}</p>}
+                  <h2>{tr("热销商品（按收入）", "Top products by revenue")}</h2>
+                  {analytics.topProductsByRevenue.length ? analytics.topProductsByRevenue.map((item) => (
+                    <p key={item.sku}>{item.name} · {item.sku} · {money(item.revenueMinor)} · ×{item.quantity}</p>
+                  )) : <p className="muted">{tr("该时段暂无已付款订单", "No paid orders in this range")}</p>}
+                </section>
+                <section className="panel">
+                  <h2>{tr(`低库存提醒（≤ ${analytics.lowStockThreshold}，共 ${analytics.lowStockCount} 个规格）`, `Low stock (≤ ${analytics.lowStockThreshold}, ${analytics.lowStockCount} variants)`)}</h2>
+                  {analytics.lowStock.length ? analytics.lowStock.map((item) => (
+                    <p key={item.sku}>{item.productName} · {item.sku} · {item.size}/{item.color} · {tr("库存", "stock")} {item.stock}</p>
+                  )) : <p className="muted">{tr("暂无低库存规格", "No low-stock variants")}</p>}
+                </section>
+              </div>
+              <section className="panel">
+                <h2>{tr("最近订单", "Recent orders")}</h2>
+                {analytics.recentOrders.length ? analytics.recentOrders.map((order) => (
+                  <p key={order.id}>{new Date(order.createdAt).toLocaleString()} · {order.customerName} · {order.status} · {money(order.total)} · ×{order.itemCount}</p>
+                )) : <p className="muted">{tr("暂无订单", "No orders yet")}</p>}
+              </section>
+            </>
+          )}
         </>
       )}
       {tab === "orders" && allowed(permissions, "orders.view") && (
