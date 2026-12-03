@@ -4,28 +4,30 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
+import { count, eq } from "drizzle-orm";
 const temp = mkdtempSync(join(tmpdir(), "web-builder-auth-"));
 process.env.DATABASE_URL = "file:" + join(temp, "test.db").replaceAll("\\", "/");
 let db: typeof import("../lib/db").db;
+let closeDb: typeof import("../lib/db").closeDb;
+let schema: typeof import("../lib/schema");
 let auth: typeof import("../lib/auth");
 before(async () => {
-  execFileSync(process.execPath, ["node_modules/tsx/dist/cli.mjs", "scripts/prepare-db.ts"], { env: process.env, stdio: "pipe" });
-  execFileSync(process.execPath, ["node_modules/prisma/build/index.js", "db", "push", "--config", "prisma7.config.ts"], { env: process.env, stdio: "pipe" });
-  db = (await import("../lib/db")).db; auth = await import("../lib/auth");
-  await db.admin.create({ data: { email: "admin@example.test", passwordHash: auth.hashPassword("example-password-123") } });
+  execFileSync(process.execPath, ["node_modules/tsx/dist/cli.mjs", "scripts/migrate.ts"], { env: process.env, stdio: "pipe" });
+  ({ db, closeDb } = await import("../lib/db")); schema = await import("../lib/schema"); auth = await import("../lib/auth");
+  await db.insert(schema.admins).values({ id: "admin-1", email: "admin@example.test", passwordHash: auth.hashPassword("example-password-123") });
 });
-after(async () => { if (db) await db.$disconnect(); rmSync(temp, { recursive: true, force: true }); });
+after(async () => { if (closeDb) closeDb(); rmSync(temp, { recursive: true, force: true }); });
 test("admin authentication, persistent sessions, expiry and revocation", async () => {
   await assert.rejects(() => auth.requireAdmin(undefined), /login required/);
   await assert.rejects(() => auth.login("admin@example.test", "wrong"), /Invalid/);
   const token = await auth.login("admin@example.test", "example-password-123");
   assert.ok(await auth.requireAdmin(token));
-  await db.$disconnect();
+  closeDb();
   assert.ok(await auth.requireAdmin(token));
   await auth.logout(token);
   await assert.rejects(() => auth.requireAdmin(token), /expired/);
   const expired = await auth.login("admin@example.test", "example-password-123");
-  await db.adminSession.update({ where: { tokenHash: auth.digest(expired) }, data: { expiresAt: new Date(0) } });
+  await db.update(schema.adminSessions).set({ expiresAt: new Date(0) }).where(eq(schema.adminSessions.tokenHash, auth.digest(expired)));
   await assert.rejects(() => auth.requireAdmin(expired), /expired/);
 });
 test("failed logins are rate-limited in the database", async () => {
@@ -36,8 +38,8 @@ test("failed logins are rate-limited in the database", async () => {
 let foundationActor: Awaited<ReturnType<typeof auth.adminIdentity>>;
 test("foundation roles enforce grants, revoke permissions immediately and protect the last owner",async()=>{
   const governance=await import("../lib/governance");
-  const ownerRole=await db.role.create({data:{slug:"owner",name:"Owner",permissionsJson:'["*"]'}});
-  await db.admin.create({data:{email:"foundation-owner@example.test",name:"Owner",roleId:ownerRole.id,passwordHash:auth.hashPassword("foundation-owner-1234")}});
+  const ownerRole={id:"role_owner",slug:"owner",name:"Owner",permissionsJson:'["*"]'}; await db.insert(schema.roles).values(ownerRole).onConflictDoNothing();
+  await db.insert(schema.admins).values({id:"foundation-owner",email:"foundation-owner@example.test",name:"Owner",roleId:ownerRole.id,passwordHash:auth.hashPassword("foundation-owner-1234")});
   foundationActor=await auth.adminIdentity(await auth.login("foundation-owner@example.test","foundation-owner-1234"));
   const role=await governance.saveRole(foundationActor,{name:"Test operator",permissions:["logs.view"]});
   const operator=await governance.saveAdministrator(foundationActor,{name:"Operator",email:"foundation-operator@example.test",password:"foundation-operator-1234",roleId:role.id});
@@ -63,5 +65,22 @@ test("foundation password change requires the old password and revokes all sessi
   await governance.changePassword(foundationActor,{currentPassword:"foundation-owner-1234",newPassword:"foundation-new-1234"});
   await assert.rejects(()=>auth.requireAdmin(token),/expired/);
   assert.ok(await auth.requireAdmin(await auth.login("foundation-owner@example.test","foundation-new-1234")));
-  const logs=JSON.stringify(await db.auditLog.findMany());assert.ok(logs.includes("administrator.password"));assert.ok(!logs.includes("foundation-new-1234"));assert.ok(!logs.includes(token));
+  const logs=JSON.stringify(await db.select().from(schema.auditLogs));assert.ok(logs.includes("administrator.password"));assert.ok(!logs.includes("foundation-new-1234"));assert.ok(!logs.includes(token));
+});
+
+test("canonical admin shell menu includes fixed core and registered extensions", async () => {
+  const { validateAdminExtensions, coreAdminMenuItems } = await import("../lib/admin-manifest");
+  const { adminExtensions } = await import("../lib/admin-extensions");
+  const menu = validateAdminExtensions(adminExtensions);
+  assert.deepEqual(
+    menu.filter((item) => !coreAdminMenuItems.some((core) => core.id === item.id)).map((item) => item.id),
+    [],
+  );
+  for (const id of ["overview", "roles", "administrators", "logs", "settings", "seo", "password"]) {
+    assert.ok(menu.some((item) => item.id === id), id);
+  }
+  assert.throws(
+    () => validateAdminExtensions([{ id: "bad", permissions: [], menuItems: [{ id: "settings", label: "Duplicate", order: 1 }] }]),
+    /Duplicate or reserved/,
+  );
 });

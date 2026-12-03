@@ -4,6 +4,6 @@ node_modules/
 .env.*
 !.env.example
 LOCAL_ACCESS.md
-prisma/*.db*
+drizzle/*.db*
 .web-builder/templates/
 *.tsbuildinfo

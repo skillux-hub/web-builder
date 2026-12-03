@@ -8,10 +8,10 @@
 
 ## 工作方式
 
-**Skillux 登录 → 业务需求 → 网站类型 → 功能模块 → 前台/后台模板 → 实现与集成 → 验证与交付**
+**Skillux 登录 → 业务需求 → 网站类型 → 功能模块 → 前台模板 + 固定后台 → 实现与集成 → 验证与交付**
 
 - 按实际业务流程选择模块，支持混合类型，不给所有网站默认加入商城或会员。
-- 按需生成后台；不需要后台时，跳过管理页面、管理接口、管理员表和管理员凭据。
+- 按需生成固定 canonical 后台，用户不选择后台模板；不需要后台时，跳过管理页面、管理接口、管理员表和管理员凭据。
 - 模板选型包含预览、授权检查和版本记录；已生成的项目可以读取记录继续工作。
 - 短信按用户/商户所属国家与收件国家推荐 SDK；物流结合商户国家、发货仓和收货地推荐 SDK/API。
 - 实现状态与验证结果分别记录，区分待实现、已有脚手架、已验证及受配置阻塞的工作。
@@ -31,7 +31,7 @@ npx skills add https://github.com/skillux-hub/web-builder --skill web-builder
 ```text
 使用 $web-builder 为一家面向英国市场的维修公司建站。
 网站使用英语，需要服务介绍、案例、预约和客户询盘，以及管理后台。
-帮我选择前台和后台模板，完成业务实现并验证，先交付本地项目。
+帮我选择前台模板，完成业务实现并验证，先交付本地项目。
 ```
 
 已有项目可以直接说明修改目标。代理会先读取 `.web-builder/project.json` 和现有代码，复用已确定的语言、模板、模块与服务商选择。
@@ -76,8 +76,8 @@ npx skills add https://github.com/skillux-hub/web-builder --skill web-builder
 | 内容 | 当前范围 |
 | --- | --- |
 | 组合解析 | 网站类型、显式模块、依赖、排除项、别名及后台决策；支持只预览计划 |
-| `standard` 基础 | Next.js、TypeScript、Prisma、SQLite、站点设置，以及按需加入的后台基础 |
-| `commerce` 基础 | 示例商品、SKU、库存、购物车、订单、访问密钥和模拟支付；按需加入后台 |
+| `standard` 基础 | Next.js、TypeScript、Drizzle、SQLite、core-settings schema pack，以及按需加入的固定后台 schema pack/后台壳 |
+| `commerce` 基础 | commerce schema pack：示例商品、SKU、库存、购物车、订单、访问密钥和模拟支付；按需加入固定后台 |
 | Skillux 工具 | 模板目录查询、下载授权检查、选定模板下载及版本记录 |
 | 其余业务模块 | 按需加载的实施规范；由代理继续实现和验证，不是已经完成的插件包 |
 
@@ -135,12 +135,11 @@ Web Builder 开始前先校验 Skillux 登录；未登录或登录失效时主�
 ```bash
 python scripts/skillux.py login
 python scripts/skillux.py catalog --role frontend --industry services
-python scripts/skillux.py catalog --role admin
 python scripts/skillux.py check <template-slug>
 python scripts/skillux.py fetch <template-slug> --role frontend --project ../example-site
 ```
 
-无需后台时跳过后台模板。登录凭据由 Skillux CLI 管理，不写入需求或项目记录。下载包保存在项目私有目录中；本仓库不包含远程模板库，也不自动购买模板。详情见 [Skillux 选型与授权](references/skillux.md)。
+后台为固定基础能力，需要时自动包含；没有后台模板可选或可下载。登录凭据由 Skillux CLI 管理，不写入需求或项目记录。下载包保存在项目私有目录中；本仓库不包含远程模板库，也不自动购买模板。详情见 [Skillux 选型与授权](references/skillux.md)。
 
 ## 项目记录与验证
 
@@ -168,9 +167,9 @@ npm run build
 web-builder/
 ├── SKILL.md              技能入口与路由
 ├── agents/               代理界面元数据
-├── config/               网站类型、模块依赖及资产层配置
+├── config/               网站类型、模块依赖、schema packs 及资产层配置
 ├── references/           类型、模块、实现与服务商指南
-├── assets/               core / standard / commerce / 可选 admin 资产层
+├── assets/               core / standard / commerce / 固定 admin 资产层
 ├── scripts/              组合预览、项目生成、Skillux 工具
 └── tests/                组合与本地 HTTP 检查
 ```

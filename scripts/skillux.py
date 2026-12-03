@@ -272,7 +272,9 @@ def save_json(path, data):
 def fetch_preflight(slug, role, project):
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,127}", slug):
         raise SkilluxError("Invalid template slug")
-    if role not in ("frontend", "admin"):
+    if role == "admin":
+        raise SkilluxError("Admin templates are disabled: the fixed canonical admin foundation is included automatically when admin is required")
+    if role != "frontend":
         raise SkilluxError("Invalid template role")
     project = Path(project).resolve()
     state_path = project / ".web-builder" / "project.json"
@@ -283,8 +285,6 @@ def fetch_preflight(slug, role, project):
     state = parse_json(state_path.read_bytes())
     if state.get("schemaVersion") != 1:
         raise SkilluxError("Unsupported project state version")
-    if role == "admin" and (state.get("composition", {}).get("adminRequired") is False or state.get("brief", {}).get("adminRequired") is False):
-        raise SkilluxError("Admin is disabled for this project; preserve the choice and skip admin downloads")
     parent = project / ".web-builder" / "templates" / role
     destination = parent / slug
     if not destination.resolve().is_relative_to(project / ".web-builder"):
@@ -360,7 +360,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     catalog = sub.add_parser("catalog")
-    catalog.add_argument("--role", choices=("frontend", "admin"))
+    catalog.add_argument("--role", choices=("frontend",), help="Only frontend templates are selectable; admin is fixed")
     catalog.add_argument("--industry")
     catalog.add_argument("--q")
     catalog.add_argument("--page", type=int, default=1)
@@ -373,7 +373,7 @@ def main():
     check.add_argument("--timeout", type=int, default=900, help="Maximum access wait in seconds (1-3600)")
     fetch = sub.add_parser("fetch")
     fetch.add_argument("slug")
-    fetch.add_argument("--role", required=True, choices=("frontend", "admin"))
+    fetch.add_argument("--role", required=True, choices=("frontend",), help="Only frontend templates are downloadable; admin is fixed")
     fetch.add_argument("--project", required=True)
     fetch.add_argument("--timeout", type=int, default=900, help="Maximum access wait in seconds (1-3600)")
     args = parser.parse_args()

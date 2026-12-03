@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Create a relocatable local full-stack business foundation; never overwrite work."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import secrets
@@ -8,11 +9,80 @@ import shutil
 import importlib.util
 
 
-def composition(brief, foundation):
+def composition_module():
     spec = importlib.util.spec_from_file_location("web_builder_composition", Path(__file__).with_name("composition.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.resolve(brief, foundation)
+    return module
+
+
+def composition(brief, foundation):
+    return composition_module().resolve(brief, foundation)
+
+
+def compose_schema_packs(output, skill, foundation, admin_required):
+    """Compose selected Drizzle packs exactly as Builder's internal generator.
+
+    Only selected packs are exported from lib/schema.ts. Their versioned SQL
+    fragments are concatenated in registry order after checksum verification,
+    with the matching composed Drizzle snapshot/journal for future migrations.
+    """
+    module = composition_module()
+    registry = module.load_schema_pack_registry()
+    packs = module.select_schema_packs(foundation, admin_required)
+    (output / "lib").mkdir(parents=True, exist_ok=True)
+    (output / "lib/schema.ts").write_text(
+        "".join(f'export * from "{pack["schemaExport"]}";\n' for pack in packs),
+        encoding="utf-8")
+    fragments = []
+    for pack in packs:
+        sql = (skill / pack["migration"]["file"]).read_text(encoding="utf-8")
+        if hashlib.sha256(sql.encode()).hexdigest() != pack["migration"]["checksum"]:
+            raise ValueError(
+                f"Schema pack {pack['id']} migration checksum mismatch; update config/schema-packs.json")
+        fragments.append(f"-- schema-pack: {pack['id']}@{pack['version']}\n{sql.strip()}")
+    migration_sql = "\n--> statement-breakpoint\n".join(fragments) + "\n"
+    drizzle_dir = output / "drizzle"
+    (drizzle_dir / "meta").mkdir(parents=True, exist_ok=True)
+    (drizzle_dir / "0000_foundation.sql").write_text(migration_sql, encoding="utf-8")
+    snapshot_key = "+".join(pack["id"] for pack in packs)
+    snapshot = registry.get("composedSnapshots", {}).get(snapshot_key)
+    if not snapshot:
+        raise ValueError(f"No composed Drizzle snapshot for schema packs {snapshot_key}")
+    snapshot_content = (skill / snapshot["file"]).read_bytes()
+    if hashlib.sha256(snapshot_content).hexdigest() != snapshot["checksum"]:
+        raise ValueError(f"Composed snapshot checksum mismatch for {snapshot_key}")
+    (drizzle_dir / "meta/0000_snapshot.json").write_bytes(snapshot_content)
+    (drizzle_dir / "meta/_journal.json").write_text(json.dumps({
+        "version": "7",
+        "dialect": "sqlite",
+        "entries": [{
+            "idx": 0,
+            "version": "6",
+            "when": 1796318767754,
+            "tag": "0000_foundation",
+            "breakpoints": True,
+        }],
+    }, indent=2) + "\n", encoding="utf-8")
+    state_dir = output / ".web-builder"
+    state_dir.mkdir(parents=True, exist_ok=True)
+    (state_dir / "schema-packs.json").write_text(json.dumps({
+        "registryVersion": registry["version"],
+        "packs": [{
+            "id": pack["id"],
+            "version": pack["version"],
+            "tables": pack["tables"],
+            "migrationChecksum": pack["migration"]["checksum"],
+            "seed": pack["seed"],
+        } for pack in packs],
+        "migration": {
+            "file": "drizzle/0000_foundation.sql",
+            "checksum": hashlib.sha256(migration_sql.encode()).hexdigest(),
+        },
+    }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    shutil.rmtree(output / "migrations", ignore_errors=True)
+    (output / "schema-pack-snapshot.json").unlink(missing_ok=True)
+    return packs
 
 
 def create(output, brief, foundation="standard"):
@@ -35,11 +105,8 @@ def create(output, brief, foundation="standard"):
     admin_required = plan["adminRequired"]
     for layer in plan["assetLayers"]:
         shutil.copytree(skill / "assets" / layer, output, dirs_exist_ok=True)
-    if admin_required:
-        schema = output / "prisma/schema.prisma"
-        schema.write_text(schema.read_text(encoding="utf-8") + "\n" + (skill / "assets/admin/schema.prisma.inc").read_text(encoding="utf-8"), encoding="utf-8")
-        (output / "schema.prisma.inc").unlink()
-    seed_imports = ['import { db } from "../lib/db";']
+    schema_packs = compose_schema_packs(output, skill, foundation, admin_required)
+    seed_imports = ['import { closeDb } from "../lib/db";']
     seed_calls = []
     if admin_required:
         seed_imports.append('import { seedAdmin } from "../lib/seed-admin";')
@@ -47,20 +114,22 @@ def create(output, brief, foundation="standard"):
     if foundation == "commerce":
         seed_imports.append('import { seedCatalog } from "../lib/seed-catalog";')
         seed_calls.append("await seedCatalog();")
-    (output / "prisma/seed.ts").write_text("\n".join(seed_imports) + "\nasync function seed() {\n" + "\n".join(seed_calls) + '\n}\nseed().finally(() => db.$disconnect());\n', encoding="utf-8")
+    (output / "scripts").mkdir(parents=True, exist_ok=True)
+    (output / "scripts/seed.ts").write_text("\n".join(seed_imports) + "\nasync function seed() {\n" + "\n".join(seed_calls) + '\n}\nseed().finally(() => closeDb());\n', encoding="utf-8")
     payment_env = f'TEST_PAYMENT_SECRET="{secrets.token_hex(32)}"\n' if foundation == "commerce" else ""
     password = secrets.token_urlsafe(18) if admin_required else None
     admin_env = f'ADMIN_EMAIL="admin@local.test"\nADMIN_PASSWORD="{password}"\n' if admin_required else ""
     (output / ".env").write_text(
-        'DATABASE_URL="file:./prisma/dev.db"\n' + admin_env + payment_env, encoding="utf-8")
+        'DATABASE_URL="file:./data.sqlite"\n' + admin_env + payment_env, encoding="utf-8")
     (output / ".env.example").write_text(
-        'DATABASE_URL="file:./prisma/dev.db"\n' + ('ADMIN_EMAIL="admin@local.test"\nADMIN_PASSWORD=""\n' if admin_required else "") +
+        'DATABASE_URL="file:./data.sqlite"\n' + ('ADMIN_EMAIL="admin@local.test"\nADMIN_PASSWORD=""\n' if admin_required else "") +
         ('TEST_PAYMENT_SECRET=""\n' if foundation == "commerce" else ""), encoding="utf-8")
     if admin_required:
         (output / "LOCAL_ACCESS.md").write_text(
             "# Local test access\n\nEmail: admin@local.test\n\nPassword: " + password +
             "\n\nThese are local test credentials. Do not publish this file or .env.\n", encoding="utf-8")
-    config = {"brand": brief["brand"], "locale": brief["locale"], "modules": brief["modules"], "adminRequired": admin_required}
+    config = {"brand": brief["brand"], "locale": brief["locale"], "modules": brief["modules"], "adminRequired": admin_required,
+              "schemaPacks": [pack["id"] for pack in schema_packs]}
     if "websiteType" in brief:
         config["websiteType"] = brief["websiteType"]
     if "region" in brief:
@@ -69,11 +138,18 @@ def create(output, brief, foundation="standard"):
         config["currency"] = brief["currency"].upper()
     (output / "site.config.json").write_text(json.dumps(config, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     state_dir = output / ".web-builder"
-    state_dir.mkdir()
-    state = {"schemaVersion": 1, "brief": brief, "foundation": foundation, "templates": {},
+    state_dir.mkdir(exist_ok=True)
+    version_path = skill / "VERSION.json"
+    skill_version = json.loads(version_path.read_text(encoding="utf-8")) if version_path.is_file() else {}
+    state = {"schemaVersion": 1, "skill": skill_version, "brief": brief, "foundation": foundation,
+             "schemaPacks": [{"id": pack["id"], "version": pack["version"], "tables": pack["tables"]}
+                             for pack in schema_packs],
+             "templates": {},
              "templateIntegration": "pending", "businessImplementation": "pending",
              "composition": plan,
-             "adminArchitecture": {"entry": "/admin", "login": "/admin/login", "separateLayout": True,
+             "adminArchitecture": {"mode": "fixed-canonical", "userSelectableTemplate": False,
+                                   "extensionManifest": "lib/admin-extensions.tsx",
+                                   "entry": "/admin", "login": "/admin/login", "separateLayout": True,
                                    "coreModules": ["roles", "permissions", "administrators", "audit", "settings", "seo", "password"]} if admin_required else None, "checks": {}}
     (state_dir / "project.json").write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return output

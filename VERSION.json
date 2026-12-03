@@ -1,0 +1,12 @@
+{
+  "name": "web-builder",
+  "catalogVersion": 4,
+  "database": "drizzle-sqlite-d1",
+  "schemaPacks": [
+    "core-settings@1.0.0",
+    "commerce@1.0.0",
+    "admin@1.0.0"
+  ],
+  "adminArchitecture": "fixed-canonical",
+  "builderSync": "synced from skillux-builder 240c5d3"
+}

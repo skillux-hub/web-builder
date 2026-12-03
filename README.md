@@ -10,11 +10,11 @@ Use it to create template-based websites or continue projects built with this sk
 
 ## How it works
 
-**Skillux login → Business requirements → Website type → Functional modules → Frontend/admin templates → Implementation → Verification and delivery**
+**Skillux login → Business requirements → Website type → Functional modules → Frontend template + fixed admin → Implementation → Verification and delivery**
 
 - Compose modules around real workflows, including hybrid sites, without adding commerce or membership to every project.
-- Generate admin features only when needed. Admin-free projects omit management pages/APIs, administrator models, and administrator credentials.
-- Select templates with previews, entitlement checks, and version records that support continuing existing work.
+- Generate the fixed canonical admin only when needed; users do not choose an admin template. Admin-free projects omit management pages/APIs, administrator models, and administrator credentials.
+- Select a frontend template with preview, entitlement check, and version record that supports continuing existing work.
 - Recommend SMS SDKs using the user/merchant country and recipient destinations; recommend shipping SDKs/APIs using merchant country, warehouse origin, and destination.
 - Record implementation status separately from verification evidence, distinguishing planned work, scaffolding, verified behavior, and configuration blockers.
 
@@ -33,8 +33,8 @@ Example request:
 ```text
 Use $web-builder to build a website for a repair company serving the UK.
 The site should be in English, with services, case studies, bookings,
-customer inquiries, and an admin area. Help me choose frontend and admin
-templates, implement and verify the workflows, and deliver a local project first.
+customer inquiries, and an admin area. Help me choose a frontend
+template, implement and verify the workflows, and deliver a local project first.
 ```
 
 For an existing project, describe the change you need. The agent first reads `.web-builder/project.json` and the application code, reusing recorded language, template, module, and provider decisions.
@@ -79,8 +79,8 @@ Provider guides: [SMS SDK recommendations](references/sms-providers.md) · [Ship
 | Component | Current scope |
 | --- | --- |
 | Composition resolver | Website types, explicit modules, dependencies, exclusions, aliases, and admin decisions; supports plan previews |
-| `standard` foundation | Next.js, TypeScript, Prisma, SQLite, site settings, and optional admin scaffolding |
-| `commerce` foundation | Example products, SKUs, stock, cart, orders, access keys, simulated payments, and optional admin scaffolding |
+| `standard` foundation | Next.js, TypeScript, Drizzle, SQLite, core-settings schema pack, and optional fixed admin schema pack/shell |
+| `commerce` foundation | Commerce schema pack with example products, SKUs, stock, cart, orders, access keys, simulated payments, and optional fixed admin |
 | Skillux tools | Catalog discovery, entitlement checks, selected template downloads, and version recording |
 | Other business modules | Instructions loaded as needed for implementation and verification, rather than completed installable plugins |
 
@@ -138,12 +138,11 @@ Web Builder verifies the Skillux session before starting. Missing or expired log
 ```bash
 python scripts/skillux.py login
 python scripts/skillux.py catalog --role frontend --industry services
-python scripts/skillux.py catalog --role admin
 python scripts/skillux.py check <template-slug>
 python scripts/skillux.py fetch <template-slug> --role frontend --project ../example-site
 ```
 
-Skip admin templates when no admin area is needed. The Skillux CLI manages login credentials; do not put them in briefs or project records. Downloads remain in the project's private template directory. This repository does not bundle the remote template library or purchase templates automatically. See [Skillux discovery and entitlement](references/skillux.md).
+The admin backend is fixed and included automatically when required; there is no admin template to select or download. The Skillux CLI manages login credentials; do not put them in briefs or project records. Downloads remain in the project's private template directory. This repository does not bundle the remote template library or purchase templates automatically. See [Skillux discovery and entitlement](references/skillux.md).
 
 ## Project records and verification
 
@@ -171,9 +170,9 @@ Key workflows also need verification of user actions, server results, persistenc
 web-builder/
 ├── SKILL.md              Skill entry point and routing
 ├── agents/               Agent interface metadata
-├── config/               Website types, module dependencies, and asset layers
+├── config/               Website types, module dependencies, schema packs, and asset layers
 ├── references/           Types, modules, implementation, and provider guides
-├── assets/               core / standard / commerce / optional admin layers
+├── assets/               core / standard / commerce / fixed admin layers
 ├── scripts/              Composition preview, generation, and Skillux tools
 └── tests/                Composition and local HTTP checks
 ```

@@ -16,7 +16,7 @@ Resolve these module names through the [module index](../modules.md); load only 
 
 ## Admin and boundaries
 
-Management by default unless declined; distinguish the primary workspace from a separate /admin area. Avoid duplicate admin template selection for the same workbench.
+Management by default unless declined; distinguish the primary workspace from a separate /admin area. Use the fixed canonical admin foundation; do not offer an admin template choice or duplicate workbench.
 
 Dashboard appearance does not establish SaaS billing, multi-tenancy, or ecommerce. Implement tenant isolation only when required; private workspaces are noindex.
 

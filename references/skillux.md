@@ -20,8 +20,8 @@ Use a yielded/background tool session while the CLI waits and keep the user info
 
 `scripts/skillux.py` uses the Python standard library. Default API: `https://skillux.dev/api`; `SKILLUX_API_URL` selects a development environment. Only HTTPS or localhost HTTP is allowed. Do not read production secrets from the repository.
 
-- `catalog --role frontend|admin --industry fashion --q minimal --page 1 --page-size 5` anonymously calls `GET /api/templates`. Use English search terms for `q`; map user intent from any language to catalog industries only for discovery, without constraining conversation/site language. Mappings include clothing -> fashion, food/restaurants -> food, healthcare -> healthcare, education -> education, travel -> travel, home/furnishings -> property, services -> services, finance/law -> finance, fitness -> fitness, pets -> pets, technology -> technology, portfolios -> creative, events -> events, automotive -> automotive, and other retail -> retail.
-- Response: `items: [{slug,name,summary,version,role,industries,priceCents,coverUrl,previewUrl,detailUrl}]`, `total`, `page`, `pageSize`, `industries`. Resolve relative URLs against the API site's origin. Frontend/admin are presentation labels, not proof of implemented workflows.
+- `catalog --role frontend --industry fashion --q minimal --page 1 --page-size 5` anonymously calls `GET /api/templates`. Use English search terms for `q`; map user intent from any language to catalog industries only for discovery, without constraining conversation/site language. Mappings include clothing -> fashion, food/restaurants -> food, healthcare -> healthcare, education -> education, travel -> travel, home/furnishings -> property, services -> services, finance/law -> finance, fitness -> fitness, pets -> pets, technology -> technology, portfolios -> creative, events -> events, automotive -> automotive, and other retail -> retail.
+- Response: `items: [{slug,name,summary,version,role,industries,priceCents,coverUrl,previewUrl,detailUrl}]`, `total`, `page`, `pageSize`, `industries`. Resolve relative URLs against the API site's origin. Frontend templates are presentation choices, not proof of implemented workflows. The admin backend is fixed canonical and is not catalog-selectable or downloadable.
 - If results are empty, remove keywords before broadening the industry. Increment pages for another selection and explain the end of results. Network failures are not an empty catalog.
 - Open real previews in a browser and show actual screenshots or preview links according to available tools. Do not create another gallery website just to select templates. Do not bypass entitlements to obtain packages.
 
@@ -35,7 +35,7 @@ Discovery is anonymous. `owned` calls `GET /me/skills` and lists individually pu
 
 ## Selected-template entitlement gate
 
-After the user chooses a target, run `python "<skill>/scripts/skillux.py" check <slug>` for each selected frontend/admin template before generation, download or implementation. It calls `GET /me/skills/:slug/download?check=1` without downloading or counting a download. Only `ok: true` grants continuation. Existing entitlement, including a pass, proceeds without opening another purchase window.
+After the user chooses a target, run `python "<skill>/scripts/skillux.py" check <slug>` for the selected frontend template before generation, download or implementation. It calls `GET /me/skills/:slug/download?check=1` without downloading or counting a download. Only `ok: true` grants continuation. Existing entitlement, including a pass, proceeds without opening another purchase window.
 
 When that endpoint returns 403 with `code: PURCHASE_REQUIRED`, the helper opens the real `/skills/<slug>` detail page once. Explain that the selected template needs access and the user can buy it or obtain an applicable membership/pass offered by Skillux. Use the real detail page/catalog URL; do not invent a checkout, assume any paid membership covers it, or purchase on the user's behalf. Keep the chosen target recorded and wait rather than silently substituting another template.
 
@@ -45,9 +45,9 @@ The helper checks access every ten seconds for up to fifteen minutes (configure 
 
 ## Download and version
 
-`fetch <slug> --role frontend|admin --project <path>` calls existing `GET /me/skills/:slug/download`, supporting ZIP and current JSON responses. Download only selected content to `.web-builder/templates/<role>/<slug>`, not global skill directories.
+`fetch <slug> --role frontend --project <path>` calls existing `GET /me/skills/:slug/download`, supporting ZIP and current JSON responses. Download only selected content to `.web-builder/templates/<role>/<slug>`, not global skill directories.
 
-The fetch CLI first validates the local target, verifies login and passes the same entitlement wait gate. If authentication or purchase access changes before download, it retries once only after the gates pass again. A disabled admin target is rejected before any purchase prompt. No download or continuation record is written while purchase remains unconfirmed.
+The fetch CLI first validates the local target, verifies login and passes the same entitlement wait gate. If authentication or purchase access changes before download, it retries once only after the gates pass again. An admin target is rejected before login, credentials, network, or any purchase prompt because admin is fixed, not a template. No download or continuation record is written while purchase remains unconfirmed.
 
 Validate paths, expanded size, and root `SKILL.md`. Only a complete download updates the `templates` record in `.web-builder/project.json` with slug, actual version, and path. Existing caches are not overwritten. Preserve requirements/status in the project without copying credentials. Git-ignore `.web-builder/templates` and never copy it to `public`. Publish only assets needed by the running site and preserve their licenses.
 

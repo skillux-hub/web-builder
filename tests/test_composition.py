@@ -1,3 +1,4 @@
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -24,14 +25,20 @@ class CompositionTest(unittest.TestCase):
 
     def test_public_landing_has_no_admin_artifacts_or_credentials(self):
         path, state = self.generate({**self.brief, "websiteType": "landing", "adminRequired": False})
-        for rel in ["app/admin", "components/Admin.tsx", "components/AdminSystem.tsx", "lib/auth.ts", "lib/governance.ts", "lib/admin-core-api.ts", "lib/seed-admin.ts", "LOCAL_ACCESS.md"]:
+        for rel in ["app/admin", "components/AdminShell.tsx", "components/AdminSystem.tsx", "lib/auth.ts", "lib/governance.ts", "lib/admin-core-api.ts", "lib/admin-manifest.ts", "lib/schema-admin.ts", "lib/seed-admin.ts", "LOCAL_ACCESS.md", "prisma"]:
             self.assertFalse((path / rel).exists(), rel)
-        schema = (path / "prisma/schema.prisma").read_text()
+        self.assertEqual((path / "lib/schema.ts").read_text(), 'export * from "./schema-core";\n')
+        migration = (path / "drizzle/0000_foundation.sql").read_text()
         for name in ["Admin", "AdminSession", "Role", "AuditLog", "LoginThrottle"]:
-            self.assertNotIn(f"model {name} {{", schema)
-        for rel in [".env", ".env.example", "prisma/seed.ts"]:
+            self.assertNotIn(f'CREATE TABLE `{name}`', migration)
+        for rel in [".env", ".env.example", "scripts/seed.ts"]:
             self.assertNotIn("ADMIN_", (path / rel).read_text())
+        package = json.loads((path / "package.json").read_text())
+        self.assertIn("drizzle-orm", package["dependencies"])
+        self.assertNotIn("prisma", json.dumps(package).lower())
         self.assertIsNone(state["adminArchitecture"])
+        self.assertEqual([pack["id"] for pack in state["schemaPacks"]], ["core-settings"])
+        self.assertEqual([pack["id"] for pack in state["composition"]["schemaPacks"]], ["core-settings"])
         self.assertEqual(state["composition"]["assetLayers"], ["core", "standard"])
         self.assertNotIn("admin", state["composition"]["modules"])
 
@@ -40,14 +47,17 @@ class CompositionTest(unittest.TestCase):
         path, state = self.generate(brief, "commerce")
         self.assertTrue((path / "lib/commerce.ts").is_file())
         self.assertFalse((path / "app/admin").exists())
-        schema = (path / "prisma/schema.prisma").read_text()
-        self.assertIn("model Order {", schema)
-        self.assertNotIn("model Admin {", schema)
+        self.assertEqual((path / "lib/schema.ts").read_text(),
+                         'export * from "./schema-core";\nexport * from "./schema-commerce";\n')
+        migration = (path / "drizzle/0000_foundation.sql").read_text()
+        self.assertIn('CREATE TABLE `Order`', migration)
+        self.assertNotIn('CREATE TABLE `Admin`', migration)
+        self.assertEqual([pack["id"] for pack in state["schemaPacks"]], ["core-settings", "commerce"])
         self.assertIn("TEST_PAYMENT_SECRET", (path / ".env.example").read_text())
         self.assertNotIn("lib/auth", (path / "tests/business.test.ts").read_text())
         self.assertEqual(state["composition"]["modules"]["payments"]["status"], "pending")
 
-    def test_admin_download_is_rejected_before_credentials_or_network(self):
+    def test_admin_template_download_is_rejected_before_credentials_or_network(self):
         path, _ = self.generate({**self.brief, "adminRequired": False})
         spec = importlib.util.spec_from_file_location("composition_skillux", ROOT / "scripts/skillux.py")
         client = importlib.util.module_from_spec(spec)
@@ -60,7 +70,12 @@ class CompositionTest(unittest.TestCase):
         brief = {**self.brief, "websiteType": "business", "modules": ["services", "cases", "inquiries"]}
         path, state = self.generate(brief)
         self.assertTrue((path / "app/admin/login/page.tsx").is_file())
+        self.assertTrue((path / "components/AdminShell.tsx").is_file())
+        self.assertTrue((path / "lib/admin-extensions.tsx").is_file())
         self.assertTrue((path / "lib/seed-admin.ts").is_file())
+        self.assertEqual([pack["id"] for pack in state["schemaPacks"]], ["core-settings", "admin"])
+        self.assertEqual(state["adminArchitecture"]["mode"], "fixed-canonical")
+        self.assertFalse(state["adminArchitecture"]["userSelectableTemplate"])
         self.assertTrue((path / "LOCAL_ACCESS.md").is_file())
         self.assertEqual(state["brief"], brief)
         self.assertEqual(state["schemaVersion"], 1)
@@ -144,7 +159,9 @@ class CompositionTest(unittest.TestCase):
         self.assertEqual(modules["payments"]["status"], "pending")
         self.assertEqual(modules["commerce"]["status"], "scaffolded")
         self.assertEqual(state["businessImplementation"], "pending")
-        self.assertNotIn("model Seller", (path / "prisma/schema.prisma").read_text())
+        self.assertNotIn('CREATE TABLE `Seller`', (path / "drizzle/0000_foundation.sql").read_text())
+        self.assertEqual([pack["id"] for pack in state["schemaPacks"]],
+                         ["core-settings", "commerce", "admin"])
 
     def test_profiles_preserve_scope_without_forcing_accounts_or_payments(self):
         for kind, field, values in [
@@ -174,6 +191,17 @@ class CompositionTest(unittest.TestCase):
         for foundation in catalog["foundations"].values():
             for layer in foundation["assets"] + foundation["adminAssets"]:
                 self.assertTrue((ROOT / "assets" / layer).is_dir())
+        self.assertEqual(catalog["adminArchitecture"]["mode"], "fixed-canonical")
+        self.assertFalse(catalog["adminArchitecture"]["userSelectableTemplate"])
+        registry = json.loads((ROOT / "config/schema-packs.json").read_text())
+        self.assertEqual([pack["id"] for pack in registry["packs"]],
+                         ["core-settings", "commerce", "admin"])
+        for pack in registry["packs"]:
+            migration = (ROOT / pack["migration"]["file"]).read_bytes()
+            self.assertEqual(hashlib.sha256(migration).hexdigest(), pack["migration"]["checksum"])
+        for snapshot in registry["composedSnapshots"].values():
+            content = (ROOT / snapshot["file"]).read_bytes()
+            self.assertEqual(hashlib.sha256(content).hexdigest(), snapshot["checksum"])
 
     def test_taxonomy_aliases_reuse_one_module_without_creating_a_store(self):
         brief = {**self.brief, "modules": ["categories", "tags"], "adminRequired": False}

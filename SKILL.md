@@ -31,7 +31,7 @@ Classify by primary customer workflow using [Website types](references/website-t
 
 Read one primary type; add a secondary type only for a requested hybrid workflow. Industry and template appearance do not determine type. Record `websiteType` and optional `additionalWebsiteTypes` in the brief without changing existing module IDs. Unlisted domains can compose the nearest applicable workflows.
 
-Determine admin need before admin selection: ask for single-page sites unless already answered; otherwise include admin by default unless explicitly declined. Record `adminRequired` and its source. Preserve an existing decision.
+Determine admin need before generation: ask for single-page sites unless already answered; otherwise include admin by default unless explicitly declined. Record `adminRequired` and its source. Preserve an existing decision.
 
 ## 2. Compose functional modules
 
@@ -54,25 +54,23 @@ Use [Executable composition](references/composition.md) and `scripts/composition
 
 Read [Skillux discovery and downloads](references/skillux.md). Recommend 3–5 suitable frontend packs with real covers/previews, style/fit, and purchase status. A cover is product artwork; disclose missing previews. Offer another selection when requested. The user chooses appearance unless they authorize agent selection.
 
-After frontend selection, recommend an industry-neutral admin design if admin is needed and explain selected management modules. If the requested dashboard already is the management interface, avoid selecting a duplicate workbench for the same purpose. Check every selected slug with `check`; `owned` lists licenses, not a catalog pass. Follow the [selected-template entitlement gate](references/skillux.md#selected-template-entitlement-gate): when the server confirms purchase is required, proactively open the real detail page, explain buying the template or an applicable membership, and wait until a new server check grants access. Do not advance to generation/download/implementation for that selection while it remains denied. The user completes any purchase; do not buy automatically or assume every membership covers every template.
+The admin backend is a fixed canonical foundation, not a selectable template. Users choose website type and frontend template only; when admin is required, generation automatically composes the same admin shell/auth/governance/settings, and business packs register menu items/pages/permissions through the admin extension manifest. If the requested dashboard already is the management interface, avoid a duplicate workbench for the same purpose. Check the selected frontend slug with `check`; `owned` lists licenses, not a catalog pass. Follow the [selected-template entitlement gate](references/skillux.md#selected-template-entitlement-gate): when the server confirms purchase is required, proactively open the real detail page, explain buying the template or an applicable membership, and wait until a new server check grants access. Do not advance to generation/download/implementation for that selection while it remains denied. The user completes any purchase; do not buy automatically or assume every membership covers every template.
 
 ```bash
 python "<skill>/scripts/skillux.py" catalog --role frontend --industry fashion
-python "<skill>/scripts/skillux.py" catalog --role admin
 python "<skill>/scripts/skillux.py" check <slug>
 ```
 
 ## 4. Implement the composed application
 
-Read [Implementation and continuation](references/implementation.md). Save nonsensitive requirements JSON, generate only for new projects, and download selected templates privately. Default to Next.js, TypeScript, Prisma, and SQLite; retain compatible existing architecture. `standard` is industry-neutral; choose `commerce` only for explicit selling/ordering with `orders` and a confirmed currency.
+Read [Implementation and continuation](references/implementation.md). Save nonsensitive requirements JSON, generate only for new projects, and download selected templates privately. Default to Next.js, TypeScript, Drizzle, and SQLite (better-sqlite3 locally; Drizzle D1 only in a platform-hosting staging copy). Database structure is composable schema packs (`config/schema-packs.json`): compose only selected packs, never one giant all-business schema. Implemented packs are core-settings, commerce, and admin; modules without a pack remain guidance-only until implemented; retain compatible existing architecture. `standard` is industry-neutral; choose `commerce` only for explicit selling/ordering with `orders` and a confirmed currency.
 
 ```bash
 python "<skill>/scripts/create_project.py" "<new-project>" --brief "<brief.json>"
 python "<skill>/scripts/skillux.py" fetch <frontend-slug> --role frontend --project "<project>"
-python "<skill>/scripts/skillux.py" fetch <admin-slug> --role admin --project "<project>"
 ```
 
-Skip admin downloads when not needed. Set `adminRequired: false` before generation to omit admin assets, routes, models, and credentials. Single-page generation requires an explicit admin decision. Existing projects are not automatically migrated. Read template instructions/generators and migrate real pages/assets; an iframe or brand replacement is insufficient. Protect shared backend code, credentials, and existing work.
+Never ask the user to choose or download an admin/backend template. Set `adminRequired: false` before generation to omit the fixed admin assets, routes, models, and credentials. Single-page generation requires an explicit admin decision. Existing projects are not automatically migrated. Read template instructions/generators and migrate real pages/assets; an iframe or brand replacement is insufficient. Protect shared backend code, credentials, and existing work.
 
 For each selected module, connect frontend -> server validation -> persisted data -> admin/operational workflow when applicable. Keep `/`, `/admin`, and `/admin/login` layouts and customer/admin sessions independent. Load the module rules while implementing its surfaces: real pagination for lists, shared image uploads/pickers with proper request limits, rich text with safe rendering, derived page SEO, and working admin governance. Do not create unrequested commerce features in other types.
 

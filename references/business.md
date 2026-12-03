@@ -4,7 +4,7 @@ Collect brand, business, audience, target market, pricing currency, website lang
 
 Select a [website type](website-types.md), then relevant [functional modules](modules.md). A clothing store uses commerce with size/color SKUs; a clothing brand showcase can use business/content/inquiries without cart or payments. Other industries follow the actual workflow.
 
-Determine single-page versus multi-page scope. Ask whether admin is needed for a single page unless already answered; other sites include admin by default unless explicitly declined. Record adminRequired and its source. Skip admin template selection/management features when not needed.
+Determine single-page versus multi-page scope. Ask whether admin is needed for a single page unless already answered; other sites include admin by default unless explicitly declined. Record adminRequired and its source. The admin backend is fixed and not user-selectable; omit it only when admin is not needed.
 
 ## Payment requirements and channels
 

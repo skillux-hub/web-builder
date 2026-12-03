@@ -28,7 +28,7 @@ Record defaults and explicit choices accurately in requirements and continuation
 ## Integration and delivery
 
 - Casdoor for mainland China: run it as a separate identity service and integrate through supported SDKs or OAuth/OIDC. Preserve business membership and order ownership. The Casdoor identity console is not the business admin interface. Check capabilities of the chosen open-source or commercial edition.
-- Better Auth for other markets: integrate with the application server and existing database. Check the selected version's framework/Prisma compatibility and use supported providers or a verified generic OAuth adapter.
+- Better Auth for other markets: integrate with the application server and existing database. Check the selected version's framework/Drizzle compatibility and use supported providers or a verified generic OAuth adapter.
 - Before changing an existing project, inspect accounts, password hashes, sessions, and business associations and plan compatible integration or migration. Do not overwrite users or merge identities based only on an unverified matching email. Third-party login does not confer admin permissions.
 - Complete code, pages, environment examples, and setup instructions. External platforms need developer apps, scopes, callbacks, and possibly review; email/SMS needs delivery services and branded sending domains need verification. Store secrets only in secure server configuration, not chat or source control.
 - Open-source software does not make hosting, email, SMS, or platform verification free. Do not purchase services, provision paid remote resources, or change running authentication by default.

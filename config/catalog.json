@@ -440,5 +440,22 @@
         "currency"
       ]
     }
+  },
+  "adminArchitecture": {
+    "mode": "fixed-canonical",
+    "userSelectableTemplate": false,
+    "extensionManifest": "lib/admin-extensions.tsx"
+  },
+  "database": {
+    "orm": "drizzle",
+    "local": "sqlite-better-sqlite3",
+    "hosted": "d1",
+    "schemaPackRegistry": "config/schema-packs.json",
+    "implementedSchemaPacks": [
+      "core-settings",
+      "commerce",
+      "admin"
+    ],
+    "guidanceOnlyModulesHaveNoSchemaPack": true
   }
 }

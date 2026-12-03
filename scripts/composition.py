@@ -88,10 +88,55 @@ def resolve(brief, foundation="standard"):
         if name in selected and (name == "admin" and admin or name == "commerce" and foundation == "commerce"):
             selected[name]["status"] = "scaffolded"
     layers = foundation_spec["assets"] + (foundation_spec["adminAssets"] if admin else [])
+    schema_packs = select_schema_packs(foundation, admin)
     return {"catalogVersion": catalog["version"], "websiteType": primary,
             "additionalWebsiteTypes": additional, "adminRequired": admin,
             "adminRequirementSource": admin_source, "assetLayers": layers,
+            "schemaPacks": [{"id": pack["id"], "version": pack["version"],
+                             "tables": pack["tables"]} for pack in schema_packs],
+            "adminArchitecture": catalog.get("adminArchitecture") if admin else None,
             "modules": selected, "customModules": custom}
+
+
+def load_schema_pack_registry():
+    path = Path(__file__).resolve().parents[1] / "config/schema-packs.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def select_schema_packs(foundation, admin):
+    """Select implemented Drizzle packs in deterministic registry order."""
+    registry = load_schema_pack_registry()
+    wanted = {"core-settings"}
+    if foundation == "commerce":
+        wanted.add("commerce")
+    if admin:
+        wanted.add("admin")
+    selected = [pack for pack in registry["packs"] if pack["id"] in wanted]
+    validate_schema_packs(selected)
+    return selected
+
+
+def validate_schema_packs(selected):
+    ids = set()
+    tables = {}
+    for pack in selected:
+        if pack.get("status") != "implemented":
+            raise ValueError(f"Schema pack {pack['id']} is not implemented")
+        if pack["id"] in ids:
+            raise ValueError(f"Duplicate schema pack {pack['id']}")
+        for dependency in pack.get("dependencies", []):
+            if dependency not in ids:
+                raise ValueError(
+                    f"Schema pack {pack['id']} requires {dependency} to be selected before it")
+        for conflict in pack.get("conflicts", []):
+            if conflict in ids:
+                raise ValueError(f"Schema packs {pack['id']} and {conflict} conflict")
+        for table in pack.get("tables", []):
+            if table in tables:
+                raise ValueError(
+                    f"Duplicate table {table} in schema packs {tables[table]} and {pack['id']}")
+            tables[table] = pack["id"]
+        ids.add(pack["id"])
 
 
 if __name__ == "__main__":

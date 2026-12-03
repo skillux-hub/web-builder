@@ -1,6 +1,6 @@
 # Executable type and module configuration
 
-The source of executable presets is [config/catalog.json](../config/catalog.json). It contains website type required/default/optional modules, module dependencies/conflicts/legacy aliases, and foundation asset layers. Prose type/module references explain the workflows; the catalog resolves scope and asset selection. Keep both consistent when changing a preset.
+The source of executable presets is [config/catalog.json](../config/catalog.json). It contains website type required/default/optional modules, module dependencies/conflicts/legacy aliases, foundation asset layers, fixed-admin metadata, and database metadata. Implemented Drizzle schema packs are registered separately in [config/schema-packs.json](../config/schema-packs.json). Prose type/module references explain the workflows; the catalog resolves scope and asset selection. Keep both consistent when changing a preset.
 
 ## Input and preview
 
@@ -34,11 +34,12 @@ Use `adminRequired` as a boolean. A `landing` type or `singlePage: true` require
 ## Asset layers and continuation
 
 - Always copy `core` and the selected `standard` or `commerce` foundation.
-- Add `admin` and `admin-standard` or `admin-commerce` only when admin is enabled. Append the common admin schema fragment only in that case. Seed imports and local credentials follow the same decision.
+- Add `admin` and `admin-standard` or `admin-commerce` only when admin is enabled. This is the fixed canonical admin foundation, not a selectable/downloadable template; business packs register through `lib/admin-extensions.tsx`. Seed imports and local credentials follow the same decision.
+- Compose only selected implemented schema packs in deterministic registry order: `core-settings` always, `commerce` for the commerce foundation, and `admin` when admin is enabled. The generator validates dependencies, conflicts, duplicate tables, migration checksums, and composed snapshot checksums; writes `lib/schema.ts`, `drizzle/0000_foundation.sql`, Drizzle snapshot/journal, and `.web-builder/schema-packs.json`. Catalog modules without an implemented pack remain guidance-only.
 - Without admin, no admin pages/components, authentication/governance services, administrator tables, or administrator credentials are generated. Public settings, database support, and selected commerce APIs remain available. Navigation respects `site.config.json.adminRequired`.
-- `.web-builder/project.json.composition` records catalog version, types/admin source, asset layers, module sources/status/reference, and custom module IDs. `adminArchitecture` is null when disabled. Existing schemaVersion 1 and brief/module IDs remain compatible.
+- `.web-builder/project.json.composition` records catalog version, types/admin source, asset layers, selected schema packs, module sources/status/reference, and custom module IDs. Top-level `schemaPacks` records pack IDs/versions/tables; `adminArchitecture` records fixed-canonical mode and extension manifest, or null when disabled. Existing schemaVersion 1 and brief/module IDs remain compatible.
 
-`scaffolded` means an executable foundation exists for admin or commerce; it does not mean a complete business module or chosen design passed acceptance. Other modules remain `pending`, including payment providers, media library, and SEO forms. The catalog is not an installer for all selected modules. Implement their remaining workflows under their references and verify them before marking completion.
+`scaffolded` means an executable foundation exists for admin or commerce; it does not mean a complete business module or chosen frontend design passed acceptance. Other modules remain `pending`, including payment providers, media library, and SEO forms. The catalog is not an installer for all selected modules. Implement their remaining workflows under their references and verify them before marking completion.
 
 The generator only creates new empty directories. Catalog or adminRequired changes do not migrate an existing application, delete data, or remove administrator access. Existing projects require a deliberate code/data migration within the requested scope.
 

@@ -122,16 +122,23 @@ class SkilluxGatesTest(unittest.TestCase):
         self.assertEqual(exited.exception.code, 1)
         request.assert_not_called()
 
-    def test_disabled_admin_target_cannot_trigger_purchase(self):
+    def test_admin_template_target_cannot_trigger_login_or_purchase(self):
         with tempfile.TemporaryDirectory() as temp:
             project = Path(temp)
             (project / ".web-builder").mkdir()
-            (project / ".web-builder/project.json").write_text(json.dumps({"schemaVersion": 1, "brief": {"adminRequired": False}}))
+            (project / ".web-builder/project.json").write_text(json.dumps({"schemaVersion": 1, "brief": {"adminRequired": True}}))
             with patch.object(client.sys, "argv", ["skillux.py", "fetch", "example", "--role", "admin", "--project", temp]), patch.object(client, "ensure_login") as login, patch.object(client, "wait_for_access") as access:
                 with self.assertRaises(SystemExit):
                     client.main()
             login.assert_not_called()
             access.assert_not_called()
+
+    def test_admin_catalog_is_rejected_before_login(self):
+        with patch.object(client.sys, "argv", ["skillux.py", "catalog", "--role", "admin"]), patch.object(client, "ensure_login") as login, patch.object(client, "request") as request:
+            with self.assertRaises(SystemExit):
+                client.main()
+        login.assert_not_called()
+        request.assert_not_called()
 
     def test_cli_checks_real_local_http_denial_then_grant_before_continuing(self):
         calls = []
