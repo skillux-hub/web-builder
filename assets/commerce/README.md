@@ -22,6 +22,8 @@ Tests use a separate temporary SQLite database. `npm start` serves the productio
 
 Included: categories, products, size/color SKUs, stock, guest checkout, order access keys, protected admin CRUD, order handling and idempotent simulated payment results. Cart totals are estimates; the server validates current prices and stock. Pending orders reserve inventory until paid, failed or cancelled by an administrator. Commerce operations are implemented but env-gated: Easyship shipping rates/labels/tracking/duties/return labels (EASYSHIP_API_KEY), returns/RMA in admin, product refunds via PayPal/Stripe (PAYPAL_CLIENT_ID/SECRET or STRIPE_SECRET_KEY; Easyship never refunds products), Resend transactional/marketing email with per-store consent (RESEND_API_KEY, RESEND_FROM_EMAIL, STORE_ID), and abandoned-cart hooks. Unconfigured providers fail closed with a clear error; no fake labels, refunds, or sends. Customer membership and file uploads remain optional integrations.
 
+Store-owner setup guide: `docs/STORE-SETUP.md` covers registering your own PayPal/Stripe, Easyship, Resend and custom domain, sandbox testing, and key safety. Builder platform billing is separate from store revenue.
+
 POST /api/orders requires Idempotency-Key (at least 16 characters). Order retrieval uses X-Order-Token. The local test callback POST /api/test-payments requires X-Test-Payment-Secret and JSON {orderId,eventId,outcome}. Never expose that secret. Customer test controls are intentionally simulated; replace them when integrating a real payment provider.
 
 

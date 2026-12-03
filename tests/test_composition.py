@@ -54,6 +54,11 @@ class CompositionTest(unittest.TestCase):
         self.assertNotIn('CREATE TABLE `Admin`', migration)
         self.assertEqual([pack["id"] for pack in state["schemaPacks"]], ["core-settings", "commerce"])
         self.assertIn("TEST_PAYMENT_SECRET", (path / ".env.example").read_text())
+        env_example = (path / ".env.example").read_text()
+        for name in ["PAYPAL_WEBHOOK_ID", "STRIPE_PUBLISHABLE_KEY", "STRIPE_WEBHOOK_SECRET"]:
+            self.assertIn(name, env_example)
+        self.assertTrue((path / "docs/STORE-SETUP.md").is_file())
+        self.assertIn("docs/STORE-SETUP.md", (path / "README.md").read_text())
         self.assertNotIn("lib/auth", (path / "tests/business.test.ts").read_text())
         self.assertEqual(state["composition"]["modules"]["payments"]["status"], "pending")
 
