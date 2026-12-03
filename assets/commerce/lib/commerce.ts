@@ -15,7 +15,8 @@ import {
   type OrderItem,
 } from "./schema";
 import { settings } from "./settings";
-import { markCartsRecovered, orderConfirmationEmail } from "./ops";
+import { markCartsRecovered, orderConfirmationEmail, paymentConfirmationEmail } from "./ops";
+import { composeAmounts, couponDiscount, findTaxRateBps, taxConfig } from "./pricing";
 import config from "../site.config.json";
 
 export type FullOrder = Order & { items: OrderItem[] };
@@ -178,13 +179,51 @@ function orderRequest(input: Record<string, unknown>) {
     throw new BusinessError("Invalid or duplicate order items");
   }
   items.sort((a, b) => a.variantId.localeCompare(b.variantId));
-  return { customerName, email, address, items };
+  const optionalMinor = (value: unknown, label: string) =>
+    value === undefined ? 0 : integer(value, label, 100000000);
+  const couponCode =
+    input.couponCode === undefined || input.couponCode === ""
+      ? null
+      : text(input.couponCode, "coupon code", 64).toUpperCase();
+  const country =
+    input.country === undefined || input.country === ""
+      ? ""
+      : text(input.country, "country", 2).toUpperCase();
+  if (country && !/^[A-Z]{2}$/.test(country)) {
+    throw new BusinessError("Country must be a 2-letter code");
+  }
+  const state =
+    input.state === undefined || input.state === ""
+      ? ""
+      : text(input.state, "state", 16).toUpperCase();
+  const dutiesMode =
+    input.dutiesMode === undefined || input.dutiesMode === ""
+      ? null
+      : text(input.dutiesMode, "duties mode", 3).toUpperCase();
+  if (dutiesMode !== null && dutiesMode !== "DDP" && dutiesMode !== "DDU") {
+    throw new BusinessError("Duties mode must be DDP or DDU");
+  }
+  return {
+    customerName,
+    email,
+    address,
+    items,
+    couponCode,
+    country,
+    state,
+    // Shipping/duties amounts come from the merchant's Easyship quote flow;
+    // they are snapshotted on the order and never trusted for merchandise
+    // pricing, which always uses server-side variant prices.
+    shippingMinor: optionalMinor(input.shippingMinor, "shipping"),
+    dutiesMinor: optionalMinor(input.dutiesMinor, "duties"),
+    dutiesMode: dutiesMode as "DDP" | "DDU" | null,
+  };
 }
 
 function accessToken(key: string) {
-  const secret = process.env.TEST_PAYMENT_SECRET;
+  const secret = process.env.ORDER_ACCESS_SECRET || process.env.TEST_PAYMENT_SECRET;
   if (!secret || secret.length < 32) {
-    throw new BusinessError("Configure TEST_PAYMENT_SECRET before accepting orders", 503);
+    throw new BusinessError("Configure ORDER_ACCESS_SECRET before accepting orders", 503);
   }
   return createHmac("sha256", secret).update("order-access:" + key).digest("hex");
 }
@@ -243,7 +282,7 @@ export async function createOrder(input: Record<string, unknown>, keyInput: unkn
     .innerJoin(productTable, eq(variants.productId, productTable.id))
     .where(inArray(variants.id, request.items.map((item) => item.variantId)));
   const byId = new Map(variantRows.map((row) => [row.variant.id, row]));
-  let total = 0;
+  let subtotal = 0;
   const orderId = newId();
   const items: OrderItem[] = [];
   for (const item of request.items) {
@@ -252,8 +291,8 @@ export async function createOrder(input: Record<string, unknown>, keyInput: unkn
       throw new BusinessError("Product unavailable", 409);
     }
     if (row.variant.stock < item.quantity) throw new BusinessError("Insufficient stock", 409);
-    total += row.variant.price * item.quantity;
-    if (!Number.isSafeInteger(total) || total > 1000000000) {
+    subtotal += row.variant.price * item.quantity;
+    if (!Number.isSafeInteger(subtotal) || subtotal > 1000000000) {
       throw new BusinessError("Order total exceeds supported limit");
     }
     items.push({
@@ -268,6 +307,25 @@ export async function createOrder(input: Record<string, unknown>, keyInput: unkn
       unitPrice: row.variant.price,
     });
   }
+  const discountMinor = request.couponCode
+    ? (await couponDiscount(request.couponCode, subtotal)).discountMinor
+    : 0;
+  const [taxRateBps, tax] = await Promise.all([
+    findTaxRateBps(request.country, request.state),
+    taxConfig(),
+  ]);
+  const amounts = composeAmounts({
+    subtotalMinor: subtotal,
+    discountMinor,
+    shippingMinor: request.shippingMinor,
+    dutiesMinor: request.dutiesMinor,
+    dutiesMode: request.dutiesMode,
+    taxRateBps,
+    taxInclusive: tax.pricesIncludeTax,
+  });
+  if (!Number.isSafeInteger(amounts.total) || amounts.total > 1000000000) {
+    throw new BusinessError("Order total exceeds supported limit");
+  }
   const order: Order = {
     id: orderId,
     idempotencyKey: key,
@@ -277,10 +335,24 @@ export async function createOrder(input: Record<string, unknown>, keyInput: unkn
     email: request.email,
     address: request.address,
     currency: config.currency,
-    total,
+    total: amounts.total,
     status: "PENDING",
     paymentProvider: null,
     paymentReference: null,
+    subtotalMinor: amounts.subtotalMinor,
+    discountMinor: amounts.discountMinor,
+    shippingMinor: amounts.shippingMinor,
+    taxMinor: amounts.taxMinor,
+    netSalesMinor: amounts.netSalesMinor,
+    dutiesMinor: amounts.dutiesMinor,
+    dutiesMode: amounts.dutiesMode,
+    couponCode: request.couponCode,
+    taxCountry: request.country || null,
+    taxState: request.state || null,
+    taxRateBps: amounts.taxRateBps,
+    taxInclusive: amounts.taxInclusive,
+    checkoutProvider: null,
+    checkoutReference: null,
     createdAt: new Date(),
   };
 
@@ -299,6 +371,7 @@ export async function createOrder(input: Record<string, unknown>, keyInput: unkn
     return { order: publicOrder({ ...order, items }), accessToken: token };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    if (/coupon unavailable/i.test(message)) throw new BusinessError("Coupon is not available", 409);
     if (/insufficient stock/i.test(message)) throw new BusinessError("Insufficient stock", 409);
     if (/product unavailable/i.test(message)) throw new BusinessError("Product unavailable", 409);
     if (isUniqueError(error)) {
@@ -326,8 +399,25 @@ export async function readOrder(id: string, token: string) {
   return publicOrder(order);
 }
 
-export async function testPayment(id: string, eventIdInput: unknown, outcomeInput: unknown) {
-  const eventId = text(eventIdInput, "event id", 128);
+export interface PaymentEventInput {
+  provider?: string | null;
+  reference?: string | null;
+  amountMinor?: number | null;
+  currency?: string | null;
+}
+
+/**
+ * Apply a verified provider payment event exactly once. Callers (PayPal /
+ * Stripe webhook and capture handlers) must verify signature and amount
+ * before calling; a mismatched amount/currency never marks an order paid.
+ */
+export async function applyPaymentEvent(
+  id: string,
+  eventIdInput: unknown,
+  outcomeInput: unknown,
+  payment: PaymentEventInput = {},
+) {
+  const eventId = text(eventIdInput, "event id", 200);
   const outcome = text(outcomeInput, "outcome");
   if (outcome !== "success" && outcome !== "failure") {
     throw new BusinessError("Invalid payment outcome");
@@ -349,11 +439,28 @@ export async function testPayment(id: string, eventIdInput: unknown, outcomeInpu
   const order = await orderWithItems(eq(orders.id, id));
   if (!order) throw new BusinessError("Order not found", 404);
   if (order.status !== "PENDING") throw new BusinessError("Order cannot accept payment", 409);
+  if (
+    outcome === "success" &&
+    payment.amountMinor !== undefined &&
+    payment.amountMinor !== null &&
+    (payment.amountMinor !== order.total ||
+      (payment.currency ?? "").toUpperCase() !== order.currency.toUpperCase())
+  ) {
+    throw new BusinessError("Payment amount does not match the order total", 409);
+  }
   try {
     // The PaymentEvent insert trigger atomically transitions the order and
     // returns stock on failure; duplicate event IDs abort the batch.
     await batch([
-      db.insert(paymentEvents).values({ id: eventId, orderId: id, outcome }),
+      db.insert(paymentEvents).values({
+        id: eventId,
+        orderId: id,
+        outcome,
+        provider: payment.provider ?? null,
+        reference: payment.reference ?? null,
+        amountMinor: payment.amountMinor ?? null,
+        currency: payment.currency ?? null,
+      }),
     ]);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -388,7 +495,36 @@ export async function testPayment(id: string, eventIdInput: unknown, outcomeInpu
   }
   const current = await orderWithItems(eq(orders.id, id));
   if (!current) throw new BusinessError("Order not found", 404);
+  if (outcome === "success") {
+    await paymentConfirmationEmail(current).catch(() => undefined);
+    await markCartsRecovered(current.email).catch(() => undefined);
+  }
   return publicOrder(current);
+}
+
+/**
+ * Simulated payment for explicit demo/dev mode only. It is never a real
+ * charge and is rejected unless DEMO_PAYMENT_MODE=true is set server-side.
+ */
+export async function testPayment(id: string, eventIdInput: unknown, outcomeInput: unknown) {
+  if (process.env.DEMO_PAYMENT_MODE !== "true") {
+    throw new BusinessError(
+      "Simulated payment is disabled; configure PayPal or Stripe, or set DEMO_PAYMENT_MODE=true for a demo store",
+      503,
+    );
+  }
+  return applyPaymentEvent(id, eventIdInput, outcomeInput, { provider: "demo" });
+}
+
+export async function recordCheckoutReference(
+  orderId: string,
+  provider: string,
+  reference: string,
+) {
+  await db
+    .update(orders)
+    .set({ checkoutProvider: provider, checkoutReference: reference })
+    .where(and(eq(orders.id, orderId), eq(orders.status, "PENDING")));
 }
 
 export async function changeOrder(id: string, status: unknown) {

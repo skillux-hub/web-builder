@@ -4,10 +4,11 @@
   "database": "drizzle-sqlite-d1",
   "schemaPacks": [
     "core-settings@1.0.0",
-    "commerce@2.0.0",
+    "commerce@3.0.0",
     "admin@1.0.0"
   ],
   "adminArchitecture": "fixed-canonical",
-  "builderSync": "synced from skillux-builder d2a4301",
-  "commerceOps": "easyship+resend+returns+paypal/stripe-refunds (env-gated, fail-closed)"
+  "builderSync": "synced from skillux-builder 1d90afe",
+  "commerceOps": "easyship+resend+returns+paypal/stripe-refunds (env-gated, fail-closed)",
+  "commerceCheckout": "paypal+stripe real checkout, coupons, manual tax rates tax-inclusive default (env-gated, fail-closed)"
 }

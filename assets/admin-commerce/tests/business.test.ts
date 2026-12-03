@@ -8,6 +8,7 @@ import { count, eq } from "drizzle-orm";
 const temp = mkdtempSync(join(tmpdir(), "web-builder-commerce-"));
 process.env.DATABASE_URL = "file:" + join(temp, "test.db").replaceAll("\\", "/");
 process.env.TEST_PAYMENT_SECRET = "test-only-secret-".repeat(4);
+process.env.DEMO_PAYMENT_MODE = "true";
 let db: typeof import("../lib/db").db;
 let closeDb: typeof import("../lib/db").closeDb;
 let schema: typeof import("../lib/schema");
@@ -148,7 +149,7 @@ test("canonical admin shell menu includes fixed core and registered extensions",
   const menu = validateAdminExtensions(adminExtensions);
   assert.deepEqual(
     menu.filter((item) => !coreAdminMenuItems.some((core) => core.id === item.id)).map((item) => item.id),
-    ['products', 'analytics', 'orders', 'shipping', 'marketing'],
+    ['products', 'analytics', 'orders', 'shipping', 'marketing', 'coupons-tax'],
   );
   for (const id of ["overview", "roles", "administrators", "logs", "settings", "seo", "password"]) {
     assert.ok(menu.some((item) => item.id === id), id);

@@ -22,7 +22,7 @@
 4. 添加 Webhook：`https://你的域名/api/payments/paypal/webhook`，订阅订单批准、capture 完成/拒绝、退款完成等事件；Webhook ID 填入 `PAYPAL_WEBHOOK_ID`。
 5. 验收：sandbox 下单 → 后台付款状态 → 发货通知 → 后台退款 → PayPal 后台状态一致；再换 Live 做小额真实订单。
 
-当前状态：项目已预留 PayPal 配置与商品退款能力；真实 PayPal checkout 接入完成前，结账仍是模拟测试，不要把模拟订单当真实收款。
+当前状态：真实 PayPal checkout 已实现（Orders 创建/批准/capture + webhook 签名校验，金额与币种核对一致才标记已付款）。未填凭据时结账明确报错，不会假装收款；模拟支付仅在 `DEMO_PAYMENT_MODE=true` 的演示店可用。
 
 ## Stripe
 
@@ -31,7 +31,7 @@
 3. 添加 Webhook endpoint：`https://你的域名/api/payments/stripe/webhook`，订阅 checkout/session、payment intent 成功/失败、charge refunded 等事件；Signing secret 填入 `STRIPE_WEBHOOK_SECRET`。
 4. 用测试卡跑通下单、失败重试、退款和 webhook 同步；通过后再换 Live keys 做小额真实订单。
 
-当前状态：这是开通准备文档。真实 Stripe checkout 尚未接入完成前，不要宣称店铺已可通过 Stripe 收款。
+当前状态：真实 Stripe Checkout 已实现（Checkout Session + webhook 签名校验，金额与币种核对一致才标记已付款），还需填 `STORE_PUBLIC_URL`（店铺公开地址，用于成功/取消跳转）。未填凭据时结账明确报错。
 
 ## Easyship
 
@@ -68,3 +68,11 @@ Easyship 不退商品货款；商品退款由店铺后台通过 PayPal/Stripe �
 后台「商品与库存」页底部有 CSV 批量导入：可下载通用模板，也可直接上传 Shopify 或 WooCommerce 导出的商品 CSV。先点「预览校验」看新建/更新/跳过/错误行，确认无误再「确认导入」。导入按 SKU 幂等更新，重复导入同一文件不会重复建商品；文件里没有的商品不会被删除。价格在文件中填小数（如 19.90）；图片只保存 HTTPS 或本地路径链接，不抓取图片文件，旧店图片链接失效时需自行更换。单文件上限 1 MB / 2000 行，大目录请拆分导入。
 
 后台「店铺数据」页提供近 7/30 天订单、收入（只统计已付款/已发货）、退款、客单价、热销商品与低库存提醒，数据来自本店订单与库存。
+
+## 优惠券与税费
+
+- 后台「优惠券与税费」页管理优惠券：百分比或固定金额、最低消费、有效期、使用上限；结账输入代码自动校验，订单保存优惠快照，付款失败或取消会释放使用次数。
+- 税费默认**含税价**：商品标价即买家实付，后台按国家/州税率拆出税额记录；也可切换为不含税、结账加税。没有配置税率的国家/州不收税，不猜税率。
+- 税务注册门槛按**销售额**判断（销售总额与净额），不是按税额。后台税务汇总按辖区与期间统计销售额、净额与已收税额，可导出 CSV。
+- 商家自己负责税务注册、申报与缴纳；平台只提供设置与报表，不代报代缴。Stripe Tax 尚未接入，当前 PayPal 与 Stripe 订单都用后台手动税率。
+- 跨境关税与税费分开：DDP 在结账预收进总价，DDU 由买家收货时支付、订单只记录金额。关税估算来自 Easyship 报价。

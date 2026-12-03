@@ -8,6 +8,7 @@ import { count, eq } from "drizzle-orm";
 const temp = mkdtempSync(join(tmpdir(), "web-builder-import-"));
 process.env.DATABASE_URL = "file:" + join(temp, "test.db").replaceAll("\\", "/");
 process.env.TEST_PAYMENT_SECRET = "test-only-secret-".repeat(4);
+process.env.DEMO_PAYMENT_MODE = "true";
 let db: typeof import("../lib/db").db;
 let closeDb: typeof import("../lib/db").closeDb;
 let schema: typeof import("../lib/schema");

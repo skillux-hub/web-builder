@@ -65,6 +65,23 @@ export const orders = sqliteTable("Order", {
   // recorded by the store's payment integration; null for simulated orders.
   paymentProvider: text("paymentProvider"),
   paymentReference: text("paymentReference"),
+  // Checkout breakdown snapshot (commerce@3.0.0, migration 0002). `total`
+  // remains the payable amount; these columns record how it was composed so
+  // tax thresholds/reporting use sales amounts, never the tax amount.
+  subtotalMinor: integer("subtotalMinor").notNull().default(0),
+  discountMinor: integer("discountMinor").notNull().default(0),
+  shippingMinor: integer("shippingMinor").notNull().default(0),
+  taxMinor: integer("taxMinor").notNull().default(0),
+  netSalesMinor: integer("netSalesMinor").notNull().default(0),
+  dutiesMinor: integer("dutiesMinor").notNull().default(0),
+  dutiesMode: text("dutiesMode"),
+  couponCode: text("couponCode"),
+  taxCountry: text("taxCountry"),
+  taxState: text("taxState"),
+  taxRateBps: integer("taxRateBps").notNull().default(0),
+  taxInclusive: integer("taxInclusive", { mode: "boolean" }).notNull().default(true),
+  checkoutProvider: text("checkoutProvider"),
+  checkoutReference: text("checkoutReference"),
   createdAt: integer("createdAt", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
@@ -98,7 +115,64 @@ export const paymentEvents = sqliteTable("PaymentEvent", {
     .notNull()
     .references(() => orders.id),
   outcome: text("outcome").notNull(),
+  provider: text("provider"),
+  reference: text("reference"),
+  amountMinor: integer("amountMinor"),
+  currency: text("currency"),
 });
+
+/**
+ * Coupons and manual tax rates (commerce@3.0.0, migration 0002).
+ * Percentage coupon value is basis points (1000 = 10%); fixed value and
+ * minSpend are integer minor units. Tax rate is basis points (825 = 8.25%).
+ * Redemption counting is race-guarded by an Order insert trigger.
+ */
+export const coupons = sqliteTable(
+  "Coupon",
+  {
+    id: text("id").primaryKey(),
+    code: text("code").notNull().unique(),
+    kind: text("kind").notNull(),
+    value: integer("value").notNull(),
+    minSpendMinor: integer("minSpendMinor").notNull().default(0),
+    startsAt: integer("startsAt", { mode: "timestamp_ms" }),
+    endsAt: integer("endsAt", { mode: "timestamp_ms" }),
+    usageLimit: integer("usageLimit"),
+    usageCount: integer("usageCount").notNull().default(0),
+    active: integer("active", { mode: "boolean" }).notNull().default(true),
+    createdAt: integer("createdAt", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+    updatedAt: integer("updatedAt", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [
+    check("Coupon_value_positive", sql`${table.value} > 0`),
+    check("Coupon_usageCount_nonnegative", sql`${table.usageCount} >= 0`),
+  ],
+);
+
+export const taxRates = sqliteTable(
+  "TaxRate",
+  {
+    id: text("id").primaryKey(),
+    country: text("country").notNull(),
+    state: text("state").notNull().default(""),
+    rateBps: integer("rateBps").notNull(),
+    active: integer("active", { mode: "boolean" }).notNull().default(true),
+    createdAt: integer("createdAt", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+    updatedAt: integer("updatedAt", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [
+    uniqueIndex("TaxRate_country_state_key").on(table.country, table.state),
+    check("TaxRate_rateBps_range", sql`${table.rateBps} >= 0 AND ${table.rateBps} <= 10000`),
+  ],
+);
 
 /**
  * Commerce operations (schema pack commerce@2.0.0, migration 0001):
@@ -260,3 +334,5 @@ export type MarketingContact = typeof marketingContacts.$inferSelect;
 export type MarketingSegment = typeof marketingSegments.$inferSelect;
 export type MarketingBroadcast = typeof marketingBroadcasts.$inferSelect;
 export type AbandonedCart = typeof abandonedCarts.$inferSelect;
+export type Coupon = typeof coupons.$inferSelect;
+export type TaxRate = typeof taxRates.$inferSelect;

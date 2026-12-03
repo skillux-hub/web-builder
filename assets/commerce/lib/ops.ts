@@ -527,6 +527,19 @@ export async function orderConfirmationEmail(order: Order, deps: OpsDeps = {}) {
   );
 }
 
+export async function paymentConfirmationEmail(order: Order, deps: OpsDeps = {}) {
+  return queueTransactionalEmail(
+    {
+      kind: "payment",
+      to: order.email,
+      subject: `Payment received for order ${order.id}`,
+      html: `<p>Your payment was received. Total: ${order.total} ${order.currency} minor units.</p>`,
+      dedupeKey: `payment:${order.id}`,
+    },
+    deps,
+  );
+}
+
 // ---- Marketing (per-store consent; Resend segments namespaced per store) ----
 
 function validEmail(value: unknown): string {

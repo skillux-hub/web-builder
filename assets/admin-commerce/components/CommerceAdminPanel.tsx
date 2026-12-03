@@ -73,6 +73,10 @@ export function CommerceAdminPanel({
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const [analyticsDays, setAnalyticsDays] = useState<7 | 30>(30);
   const [analytics, setAnalytics] = useState<Analytics | null>(null);
+  const [coupons, setCoupons] = useState<any[]>([]);
+  const [taxRates, setTaxRates] = useState<any[]>([]);
+  const [taxInclusive, setTaxInclusive] = useState(true);
+  const [taxSummary, setTaxSummary] = useState<any>(null);
 
   async function refresh() {
     const [p, o, sh, rt, ct] = await Promise.all([
@@ -92,6 +96,21 @@ export function CommerceAdminPanel({
     if (permissions.length) refresh().catch((e) => setError(e.message));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [permissions.join(","), tab]);
+  useEffect(() => {
+    if (tab === "coupons-tax") {
+      Promise.all([
+        allowed(permissions, "coupons.view") ? api("admin/coupons") : null,
+        allowed(permissions, "taxes.view") ? api("admin/tax-rates") : null,
+        allowed(permissions, "taxes.view") ? api("admin/tax-summary") : null,
+      ]).then(([c, t, summary]) => {
+        setCoupons(c?.coupons || []);
+        setTaxRates(t?.taxRates || []);
+        if (t?.config) setTaxInclusive(t.config.pricesIncludeTax);
+        setTaxSummary(summary?.summary || null);
+      }).catch((e) => setError(e.message));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, permissions.join(",")]);
   useEffect(() => {
     if (tab === "analytics" && allowed(permissions, "orders.view")) {
       api(`admin/analytics?days=${analyticsDays}`)
@@ -395,6 +414,41 @@ export function CommerceAdminPanel({
               </article>
             ))}
           </section>
+        </>
+      )}
+      {tab === "coupons-tax" && (
+        <>
+          <h1>{tr("优惠券与税费", "Coupons & tax")}</h1>
+          <p className="notice">{tr("税务由商家自己注册、申报与缴纳；平台只提供税率设置与按辖区汇总的销售额/税额报表。注册门槛按销售额（总额与净额）判断，不按税额。", "Merchants register, file and remit their own taxes; the platform provides rate settings and per-jurisdiction sales/tax reports. Thresholds use sales amounts (gross and net), not tax collected.")}</p>
+          {allowed(permissions, "coupons.view") && <section className="panel">
+            <h2>{tr("优惠券", "Coupons")}</h2>
+            {coupons.map((coupon) => <p key={coupon.id}>{coupon.code} · {coupon.kind === "percentage" ? `${coupon.value / 100}%` : money(coupon.value)} · {tr("已用", "used")} {coupon.usageCount}{coupon.usageLimit ? `/${coupon.usageLimit}` : ""} · {coupon.active ? tr("启用", "active") : tr("停用", "inactive")}
+              {allowed(permissions, "coupons.manage") && <button disabled={busy} className="secondary" onClick={() => ops(`admin/coupons/${coupon.id}`, {}, "DELETE")}>{tr("删除", "Delete")}</button>}</p>)}
+            {allowed(permissions, "coupons.manage") && <form onSubmit={(event) => { event.preventDefault(); const v = new FormData(event.currentTarget); ops("admin/coupons", { code: v.get("code"), kind: v.get("kind"), value: Number(v.get("value")), minSpendMinor: Number(v.get("minSpendMinor") || 0), usageLimit: v.get("usageLimit") ? Number(v.get("usageLimit")) : null, endsAt: v.get("endsAt") || null }); }}>
+              <label>{tr("代码", "Code")}<input name="code" required maxLength={64} /></label>
+              <label>{tr("类型", "Kind")}<select name="kind"><option value="percentage">{tr("百分比（基点，1000=10%）", "Percentage (bps, 1000=10%)")}</option><option value="fixed">{tr("固定金额（分）", "Fixed amount (minor units)")}</option></select></label>
+              <label>{tr("数值", "Value")}<input name="value" type="number" min="1" required /></label>
+              <label>{tr("最低消费（分）", "Minimum spend (minor)")}<input name="minSpendMinor" type="number" min="0" defaultValue={0} /></label>
+              <label>{tr("使用上限（空=不限）", "Usage limit (blank = unlimited)")}<input name="usageLimit" type="number" min="1" /></label>
+              <label>{tr("截止日期", "Ends at")}<input name="endsAt" type="date" /></label>
+              <button disabled={busy}>{tr("保存优惠券", "Save coupon")}</button>
+            </form>}
+          </section>}
+          {allowed(permissions, "taxes.view") && <section className="panel">
+            <h2>{tr("税率（按国家/州，基点）", "Tax rates (country/state, bps)")}</h2>
+            <label><input type="checkbox" checked={taxInclusive} disabled={!allowed(permissions, "taxes.manage") || busy} onChange={(event) => { setTaxInclusive(event.target.checked); ops("admin/tax-config", { pricesIncludeTax: event.target.checked }); }} /> {tr("商品价含税（默认，买家看到多少付多少）", "Prices include tax (default)")}</label>
+            {taxRates.map((rate) => <p key={rate.id}>{rate.country}{rate.state ? `/${rate.state}` : ""} · {rate.rateBps / 100}% · {rate.active ? tr("启用", "active") : tr("停用", "inactive")}
+              {allowed(permissions, "taxes.manage") && <button disabled={busy} className="secondary" onClick={() => ops(`admin/tax-rates/${rate.id}`, {}, "DELETE")}>{tr("删除", "Delete")}</button>}</p>)}
+            {allowed(permissions, "taxes.manage") && <form onSubmit={(event) => { event.preventDefault(); const v = new FormData(event.currentTarget); ops("admin/tax-rates", { country: v.get("country"), state: v.get("state") || "", rateBps: Number(v.get("rateBps")) }); }}>
+              <label>{tr("国家代码", "Country")}<input name="country" required maxLength={2} /></label>
+              <label>{tr("州/省代码（空=全国）", "State (blank = country-wide)")}<input name="state" maxLength={16} /></label>
+              <label>{tr("税率基点（825=8.25%）", "Rate bps (825=8.25%)")}<input name="rateBps" type="number" min="0" max="10000" required /></label>
+              <button disabled={busy}>{tr("保存税率", "Save tax rate")}</button>
+            </form>}
+            <h2>{tr("税务汇总（已付款订单）", "Tax summary (paid orders)")}</h2>
+            {(taxSummary?.rows || []).map((row: any, index: number) => <p key={index}>{row.country || "—"}{row.state ? `/${row.state}` : ""} · {row.orders} {tr("单", "orders")} · {tr("销售总额", "gross")} {money(row.grossSalesMinor)} · {tr("净额", "net")} {money(row.netSalesMinor)} · {tr("税额", "tax")} {money(row.taxCollectedMinor)}</p>)}
+            <p><a href={`${basePath}/api/admin/tax-summary?format=csv`}>{tr("导出 CSV", "Export CSV")}</a></p>
+          </section>}
         </>
       )}
       {tab === "marketing" && allowed(permissions, "marketing.view") && (

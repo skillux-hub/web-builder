@@ -9,6 +9,18 @@ import {
   previewProductImport,
 } from "./product-import";
 import {
+  deleteCoupon,
+  deleteTaxRate,
+  listCoupons,
+  listTaxRates,
+  saveCoupon,
+  saveTaxConfig,
+  saveTaxRate,
+  taxConfig,
+  taxSummary,
+  taxSummaryCsv,
+} from "./pricing";
+import {
   buyShipmentLabel,
   createMarketingBroadcast,
   createMarketingSegment,
@@ -161,6 +173,70 @@ export async function businessAdmin(
   if (route === "admin/refunds" && method === "GET") {
     authorize(actor, "refunds.manage");
     return reply({ refunds: await listRefunds() });
+  }
+  // Coupons.
+  if (route === "admin/coupons" && method === "GET") {
+    authorize(actor, "coupons.view");
+    return reply({ coupons: await listCoupons() });
+  }
+  if (route === "admin/coupons" && method === "POST") {
+    authorize(actor, "coupons.manage");
+    const coupon = await saveCoupon(await body(request));
+    await audit(actor, "coupon.save", coupon.id, { code: coupon.code });
+    return reply({ coupon });
+  }
+  if (path.length === 3 && path[1] === "coupons" && method === "DELETE") {
+    authorize(actor, "coupons.manage");
+    const result = await deleteCoupon(path[2]);
+    await audit(actor, "coupon.delete", path[2]);
+    return reply(result);
+  }
+  // Manual tax rates, tax-inclusive toggle and jurisdiction reporting.
+  // Thresholds use gross/net sales amounts; the platform does not file or
+  // remit merchant taxes.
+  if (route === "admin/tax-rates" && method === "GET") {
+    authorize(actor, "taxes.view");
+    return reply({ taxRates: await listTaxRates(), config: await taxConfig() });
+  }
+  if (route === "admin/tax-rates" && method === "POST") {
+    authorize(actor, "taxes.manage");
+    const taxRate = await saveTaxRate(await body(request));
+    await audit(actor, "tax-rate.save", taxRate.id, {
+      country: taxRate.country,
+      state: taxRate.state,
+      rateBps: taxRate.rateBps,
+    });
+    return reply({ taxRate });
+  }
+  if (path.length === 3 && path[1] === "tax-rates" && method === "DELETE") {
+    authorize(actor, "taxes.manage");
+    const result = await deleteTaxRate(path[2]);
+    await audit(actor, "tax-rate.delete", path[2]);
+    return reply(result);
+  }
+  if (route === "admin/tax-config" && method === "POST") {
+    authorize(actor, "taxes.manage");
+    const config = await saveTaxConfig(await body(request));
+    await audit(actor, "tax-config.save", "commerce-tax", { ...config });
+    return reply({ config });
+  }
+  if (route === "admin/tax-summary" && method === "GET") {
+    authorize(actor, "taxes.view");
+    const params = new URL(request.url).searchParams;
+    const summary = await taxSummary({
+      from: params.get("from") ?? undefined,
+      to: params.get("to") ?? undefined,
+    });
+    if (params.get("format") === "csv") {
+      return new Response(taxSummaryCsv(summary), {
+        headers: {
+          "content-type": "text/csv; charset=utf-8",
+          "content-disposition": 'attachment; filename="tax-summary.csv"',
+          "cache-control": "no-store",
+        },
+      });
+    }
+    return reply({ summary });
   }
   // Resend marketing with per-store consent.
   if (route === "admin/marketing/contacts" && method === "GET") {
