@@ -1,6 +1,6 @@
 # Shipping fulfillment, labels, and tracking
 
-Read when enabling ecommerce shipping. Market/provider defaults are in [Shipping service selection](#shipping-service-selection); explicit user choices take precedence. These are workflows to implement, not capabilities already provided by the generator.
+Read when enabling ecommerce shipping. Market/provider defaults are in [Shipping service selection](#shipping-service-selection); explicit user choices take precedence. The commerce foundation (schema pack commerce@2.0.0) already implements Easyship rates/labels/tracking/duties/return labels, returns/RMA states, and manual tracking entry, all env-gated and fail-closed when unconfigured. Product refunds execute through PayPal/Stripe, never Easyship. Route/provider selection below still applies before enabling a provider for a real store.
 
 ## Shipping service selection
 

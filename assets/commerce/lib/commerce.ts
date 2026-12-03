@@ -15,6 +15,7 @@ import {
   type OrderItem,
 } from "./schema";
 import { settings } from "./settings";
+import { markCartsRecovered, orderConfirmationEmail } from "./ops";
 import config from "../site.config.json";
 
 export type FullOrder = Order & { items: OrderItem[] };
@@ -278,6 +279,8 @@ export async function createOrder(input: Record<string, unknown>, keyInput: unkn
     currency: config.currency,
     total,
     status: "PENDING",
+    paymentProvider: null,
+    paymentReference: null,
     createdAt: new Date(),
   };
 
@@ -289,6 +292,10 @@ export async function createOrder(input: Record<string, unknown>, keyInput: unkn
       db.insert(orders).values(order),
       db.insert(orderItems).values(items),
     ]);
+    // Best-effort hooks: email outbox records SKIPPED_UNCONFIGURED when
+    // Resend is not configured; neither hook can fail checkout.
+    await orderConfirmationEmail(order).catch(() => undefined);
+    await markCartsRecovered(order.email).catch(() => undefined);
     return { order: publicOrder({ ...order, items }), accessToken: token };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

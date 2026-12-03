@@ -2,6 +2,7 @@ import { extensionRoute } from "@/lib/extension-routes";
 import { timingSafeEqual } from "node:crypto";
 import { products, createOrder, readOrder, testPayment } from "@/lib/commerce";
 import { BusinessError } from "@/lib/errors";
+import { createReturnRequest, listReturns, listShipments, recordAbandonedCart, subscribeMarketing, unsubscribeMarketing } from "@/lib/ops";
 import { body, checkOrigin } from "@/lib/http";
 
 export const runtime = "nodejs";
@@ -22,11 +23,17 @@ async function handle(request: Request, context: Context) {
       const token = request.headers.get("x-order-token") || "";
       const order = await readOrder(path[1], token);
       if (path.length === 2 && method === "GET") return reply({ order });
+      if (path.length === 3 && path[2] === "tracking" && method === "GET") return reply({ order, shipments: await listShipments(order.id) });
+      if (path.length === 3 && path[2] === "returns" && method === "GET") return reply({ returns: await listReturns(order.id) });
+      if (path.length === 3 && path[2] === "returns" && method === "POST") return reply({ return: await createReturnRequest(order.id, await body(request)) }, 201);
       if (path.length === 3 && path[2] === "test-payment" && method === "POST") {
         const input = await body(request);
         return reply({ order: await testPayment(order.id, input.eventId, input.outcome), mode: "test" });
       }
     }
+    if (route === "marketing/subscribe" && method === "POST") return reply(await subscribeMarketing(await body(request)));
+    if (route === "marketing/unsubscribe" && method === "POST") return reply(await unsubscribeMarketing(await body(request)));
+    if (route === "carts/abandoned" && method === "POST") return reply(await recordAbandonedCart(await body(request)), 201);
     if (route === "test-payments" && method === "POST") {
       const expected = process.env.TEST_PAYMENT_SECRET || "";
       const supplied = request.headers.get("x-test-payment-secret") || "";

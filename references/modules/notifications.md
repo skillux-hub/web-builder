@@ -4,6 +4,10 @@ Use for requested transactional email/SMS, in-app notices, reminders and deliver
 
 When SMS is selected, load [SMS](sms.md) for provider/region routing, sender/signature/template configuration, phone normalization, send limits and delivery receipts. Notifications remain the common orchestration layer; selecting notifications alone does not add SMS or activate a paid channel.
 
+## Implemented in the commerce foundation
+
+Resend transactional email (order/shipping/refund) runs through a deduped EmailOutbox; unconfigured stores record SKIPPED_UNCONFIGURED instead of faking sends. Marketing contacts/segments/broadcasts and abandoned-cart hooks keep consent per store: Resend contacts are global per team, so segments are namespaced `store:<STORE_ID>:<name>`, unsubscribe only removes the contact from that store's segments, and the global Resend unsubscribe flag is never set.
+
 ## Data and workflow
 
 Record an event/idempotency key, recipient/channel, template/version, safe payload reference, scheduled time/timezone, attempts, provider message ID and delivery state. Persist the event/job with the triggering business change or use a reliable outbox so a restart cannot lose it. Separate reminder jobs from the original booking/order transition; cancellation/rescheduling must update the appropriate pending notices.

@@ -31,18 +31,30 @@ export function CommerceAdminPanel({
 }) {
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [shipments, setShipments] = useState<any[]>([]);
+  const [returns, setReturns] = useState<any[]>([]);
+  const [contacts, setContacts] = useState<any[]>([]);
+  const [opsOrderId, setOpsOrderId] = useState("");
+  const [opsPayload, setOpsPayload] = useState("");
+  const [opsResult, setOpsResult] = useState("");
   const [draft, setDraft] = useState<Draft>(blank);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
 
   async function refresh() {
-    const [p, o] = await Promise.all([
+    const [p, o, sh, rt, ct] = await Promise.all([
       allowed(permissions, "catalog.view") ? api("admin/products") : null,
       allowed(permissions, "orders.view") ? api("admin/orders") : null,
+      allowed(permissions, "shipping.view") ? api("admin/shipments") : null,
+      allowed(permissions, "returns.view") ? api("admin/returns") : null,
+      allowed(permissions, "marketing.view") ? api("admin/marketing/contacts") : null,
     ]);
     setProducts(p?.products || []);
     setOrders(o?.orders || []);
+    setShipments(sh?.shipments || []);
+    setReturns(rt?.returns || []);
+    setContacts(ct?.contacts || []);
   }
   useEffect(() => {
     if (permissions.length) refresh().catch((e) => setError(e.message));
@@ -64,6 +76,17 @@ export function CommerceAdminPanel({
     } finally {
       setBusy(false);
     }
+  }
+  async function ops(path: string, bodyValue: unknown, method = "POST") {
+    setError(""); setBusy(true);
+    try {
+      const result = await api(path, { method, body: JSON.stringify(bodyValue) });
+      setOpsResult(JSON.stringify(result, null, 2));
+      await refresh();
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
+  function parsedPayload() {
+    try { return JSON.parse(opsPayload || "{}"); } catch { throw new Error("Payload must be JSON"); }
   }
   async function transition(id: string, status: string) {
     setError("");
@@ -158,6 +181,55 @@ export function CommerceAdminPanel({
               </article>
             ))}
             {!orders.length && <p>{tr("暂无订单", "No orders yet")}</p>}
+          </section>
+        </>
+      )}
+      {tab === "shipping" && allowed(permissions, "shipping.view") && (
+        <>
+          <h1>{tr("物流与退货", "Shipping & returns")}</h1>
+          <p className="notice">{tr("Easyship 负责运费、面单、轨迹与退货面单；商品退款走 PayPal/Stripe。未配置密钥时接口会明确报错，不会假装成功。", "Easyship handles rates, labels, tracking and return labels; product refunds go through PayPal/Stripe. Unconfigured providers fail closed.")}</p>
+          <section className="panel">
+            <label>{tr("订单号", "Order ID")}<input value={opsOrderId} onChange={(e) => setOpsOrderId(e.target.value)} /></label>
+            <label>{tr("Easyship payload JSON（origin_address / destination_address / parcels）", "Easyship payload JSON (origin_address / destination_address / parcels)")}<textarea rows={8} value={opsPayload} onChange={(e) => setOpsPayload(e.target.value)} /></label>
+            <div className="row">
+              <button disabled={busy} onClick={() => { try { ops(`admin/orders/${opsOrderId}/shipping/rates`, { payload: parsedPayload() }); } catch (e) { setError((e as Error).message); } }}>{tr("查运费", "Quote rates")}</button>
+              <button disabled={busy} onClick={() => { try { ops(`admin/orders/${opsOrderId}/shipments`, { payload: parsedPayload(), buyLabel: true }); } catch (e) { setError((e as Error).message); } }}>{tr("创建运单并买面单", "Create shipment + label")}</button>
+            </div>
+            {opsResult && <pre>{opsResult}</pre>}
+          </section>
+          <section className="orders">
+            {shipments.map((shipment) => (
+              <article className="panel" key={shipment.id}>
+                <p><strong>{shipment.direction} · {shipment.status}</strong> · {shipment.courierName || ""} {shipment.trackingNumber || ""}</p>
+                <p>{tr("订单", "Order")} {shipment.orderId}</p>
+                <div className="row">
+                  <button disabled={busy} onClick={() => ops(`admin/shipments/${shipment.id}/label`, {})}>{tr("买面单", "Buy label")}</button>
+                  <button disabled={busy} onClick={() => ops(`admin/shipments/${shipment.id}/tracking/sync`, {})}>{tr("同步轨迹", "Sync tracking")}</button>
+                </div>
+              </article>
+            ))}
+            {returns.map((ret) => (
+              <article className="panel" key={ret.id}>
+                <p><strong>{tr("退货", "Return")} · {ret.status}</strong> · {tr("订单", "Order")} {ret.orderId}</p>
+                <p>{ret.reason}</p>
+                <div className="row">
+                  {["APPROVED", "REJECTED", "RECEIVED", "INSPECTED", "CLOSED"].map((status) => (
+                    <button key={status} disabled={busy} onClick={() => ops(`admin/returns/${ret.id}`, { status }, "PATCH")}>{status}</button>
+                  ))}
+                  <button disabled={busy} onClick={() => { try { ops(`admin/returns/${ret.id}/label`, { payload: parsedPayload() }); } catch (e) { setError((e as Error).message); } }}>{tr("退货面单", "Return label")}</button>
+                </div>
+              </article>
+            ))}
+          </section>
+        </>
+      )}
+      {tab === "marketing" && allowed(permissions, "marketing.view") && (
+        <>
+          <h1>{tr("邮件营销", "Email marketing")}</h1>
+          <p className="notice">{tr("同意状态按本店保存；退订只影响本店，不影响共用同一 Resend 账号的其他店。", "Consent is stored per store; unsubscribing here never affects other stores sharing the Resend team.")}</p>
+          <section className="panel">
+            <p>{contacts.length} {tr("位联系人", "contacts")} · {contacts.filter((c) => c.consentStatus === "SUBSCRIBED").length} {tr("已订阅", "subscribed")}</p>
+            {contacts.map((contact) => <p key={contact.id}>{contact.email} · {contact.consentStatus}</p>)}
           </section>
         </>
       )}

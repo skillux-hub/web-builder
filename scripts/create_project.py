@@ -53,16 +53,45 @@ def compose_schema_packs(output, skill, foundation, admin_required):
     if hashlib.sha256(snapshot_content).hexdigest() != snapshot["checksum"]:
         raise ValueError(f"Composed snapshot checksum mismatch for {snapshot_key}")
     (drizzle_dir / "meta/0000_snapshot.json").write_bytes(snapshot_content)
+    # Additional versioned pack migrations (e.g. commerce 0001_commerce_ops)
+    # compose after the foundation, mirroring Builder's internal generator.
+    entries = [{
+        "idx": 0,
+        "version": "6",
+        "when": 1796318767754,
+        "tag": "0000_foundation",
+        "breakpoints": True,
+    }]
+    migration_index = 0
+    for pack in packs:
+        for extra in pack.get("migrations", []):
+            migration_index += 1
+            sql = (skill / extra["file"]).read_text(encoding="utf-8")
+            if hashlib.sha256(sql.encode()).hexdigest() != extra["checksum"]:
+                raise ValueError(
+                    f"Schema pack {pack['id']} migration {extra['tag']} checksum mismatch; update config/schema-packs.json")
+            tag = f"{migration_index:04d}_{extra['tag']}"
+            (drizzle_dir / f"{tag}.sql").write_text(
+                f"-- schema-pack: {pack['id']}@{pack['version']}\n{sql.strip()}\n",
+                encoding="utf-8")
+            entries.append({
+                "idx": migration_index,
+                "version": "6",
+                "when": 1796318767754 + migration_index,
+                "tag": tag,
+                "breakpoints": True,
+            })
+    if migration_index:
+        if not snapshot.get("latestFile") or not snapshot.get("latestChecksum"):
+            raise ValueError(f"No latest composed snapshot for schema packs {snapshot_key}")
+        latest_content = (skill / snapshot["latestFile"]).read_bytes()
+        if hashlib.sha256(latest_content).hexdigest() != snapshot["latestChecksum"]:
+            raise ValueError(f"Latest composed snapshot checksum mismatch for {snapshot_key}")
+        (drizzle_dir / f"meta/{migration_index:04d}_snapshot.json").write_bytes(latest_content)
     (drizzle_dir / "meta/_journal.json").write_text(json.dumps({
         "version": "7",
         "dialect": "sqlite",
-        "entries": [{
-            "idx": 0,
-            "version": "6",
-            "when": 1796318767754,
-            "tag": "0000_foundation",
-            "breakpoints": True,
-        }],
+        "entries": entries,
     }, indent=2) + "\n", encoding="utf-8")
     state_dir = output / ".web-builder"
     state_dir.mkdir(parents=True, exist_ok=True)
@@ -82,6 +111,7 @@ def compose_schema_packs(output, skill, foundation, admin_required):
     }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     shutil.rmtree(output / "migrations", ignore_errors=True)
     (output / "schema-pack-snapshot.json").unlink(missing_ok=True)
+    (output / "schema-pack-snapshot-0001.json").unlink(missing_ok=True)
     return packs
 
 

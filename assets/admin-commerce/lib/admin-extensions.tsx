@@ -5,10 +5,12 @@ import { CommerceAdminPanel } from "@/components/CommerceAdminPanel";
 export const adminExtensions: AdminExtensionRegistration[] = [
   {
     id: "commerce",
-    permissions: ["catalog.view", "catalog.manage", "orders.view", "orders.manage"],
+    permissions: ["catalog.view", "catalog.manage", "orders.view", "orders.manage", "shipping.view", "shipping.manage", "returns.view", "returns.manage", "refunds.manage", "marketing.view", "marketing.manage"],
     menuItems: [
       { id: "products", label: "Products & inventory", permission: "catalog.view", order: 10 },
       { id: "orders", label: "Orders", permission: "orders.view", order: 20 },
+      { id: "shipping", label: "Shipping & returns", permission: "shipping.view", order: 30 },
+      { id: "marketing", label: "Email marketing", permission: "marketing.view", order: 40 },
     ],
     renderTab: (tab, permissions) => (
       <CommerceAdminPanel tab={tab} permissions={permissions} />

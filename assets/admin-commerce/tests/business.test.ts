@@ -148,7 +148,7 @@ test("canonical admin shell menu includes fixed core and registered extensions",
   const menu = validateAdminExtensions(adminExtensions);
   assert.deepEqual(
     menu.filter((item) => !coreAdminMenuItems.some((core) => core.id === item.id)).map((item) => item.id),
-    ['products', 'orders'],
+    ['products', 'orders', 'shipping', 'marketing'],
   );
   for (const id of ["overview", "roles", "administrators", "logs", "settings", "seo", "password"]) {
     assert.ok(menu.some((item) => item.id === id), id);

@@ -1,1 +1,1 @@
-{ "brand": "Web Builder", "locale": "zh-CN", "currency": "CNY" }
+{ "brand": "Web Builder", "locale": "zh-CN", "currency": "CNY", "adminRequired": false, "modules": [] }

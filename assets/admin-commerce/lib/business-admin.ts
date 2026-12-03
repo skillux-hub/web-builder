@@ -1,6 +1,23 @@
 import { products, saveProduct, changeOrder, listOrders, publicOrder } from "./commerce";
 import { audit, authorize, type Actor } from "./governance";
 import { body } from "./http";
+import {
+  buyShipmentLabel,
+  createMarketingBroadcast,
+  createMarketingSegment,
+  createRefund,
+  createReturnLabel,
+  createShipmentForOrder,
+  emailAbandonedCart,
+  listMarketingContacts,
+  listRefunds,
+  listReturns,
+  listShipments,
+  quoteShipping,
+  syncShipmentTracking,
+  transitionReturn,
+  updateShipmentManually,
+} from "./ops";
 
 export async function businessAdmin(
   request: Request,
@@ -30,6 +47,88 @@ export async function businessAdmin(
     const order = await changeOrder(path[2], (await body(request)).status);
     await audit(actor, "order.status", order.id, { status: order.status });
     return reply({ order });
+  }
+  // Easyship shipping: quote, create shipment/label, sync tracking, manual entry.
+  if (path.length === 5 && path[1] === "orders" && path[3] === "shipping" && path[4] === "rates" && method === "POST") {
+    authorize(actor, "shipping.manage");
+    return reply(await quoteShipping(path[2], await body(request)));
+  }
+  if (path.length === 4 && path[1] === "orders" && path[3] === "shipments" && method === "POST") {
+    authorize(actor, "shipping.manage");
+    const shipment = await createShipmentForOrder(path[2], await body(request));
+    await audit(actor, "shipment.create", shipment.id, { orderId: path[2] });
+    return reply({ shipment });
+  }
+  if (path.length === 4 && path[1] === "orders" && path[3] === "shipments" && method === "GET") {
+    authorize(actor, "shipping.view");
+    return reply({ shipments: await listShipments(path[2]) });
+  }
+  if (route === "admin/shipments" && method === "GET") {
+    authorize(actor, "shipping.view");
+    return reply({ shipments: await listShipments() });
+  }
+  if (path.length === 4 && path[1] === "shipments" && path[3] === "label" && method === "POST") {
+    authorize(actor, "shipping.manage");
+    const shipment = await buyShipmentLabel(path[2], await body(request));
+    await audit(actor, "shipment.label", shipment.id);
+    return reply({ shipment });
+  }
+  if (path.length === 5 && path[1] === "shipments" && path[3] === "tracking" && path[4] === "sync" && method === "POST") {
+    authorize(actor, "shipping.manage");
+    return reply({ shipment: await syncShipmentTracking(path[2]) });
+  }
+  if (path.length === 3 && path[1] === "shipments" && method === "PATCH") {
+    authorize(actor, "shipping.manage");
+    const shipment = await updateShipmentManually(path[2], await body(request));
+    await audit(actor, "shipment.manual", shipment.id);
+    return reply({ shipment });
+  }
+  // Returns / RMA.
+  if (route === "admin/returns" && method === "GET") {
+    authorize(actor, "returns.view");
+    return reply({ returns: await listReturns() });
+  }
+  if (path.length === 3 && path[1] === "returns" && method === "PATCH") {
+    authorize(actor, "returns.manage");
+    const ret = await transitionReturn(path[2], (await body(request)).status);
+    await audit(actor, "return.status", ret.id, { status: ret.status });
+    return reply({ return: ret });
+  }
+  if (path.length === 4 && path[1] === "returns" && path[3] === "label" && method === "POST") {
+    authorize(actor, "returns.manage");
+    const shipment = await createReturnLabel(path[2], await body(request));
+    await audit(actor, "return.label", path[2], { shipmentId: shipment.id });
+    return reply({ shipment });
+  }
+  // Product refunds via PayPal/Stripe (Easyship never refunds products).
+  if (path.length === 4 && path[1] === "orders" && path[3] === "refunds" && method === "POST") {
+    authorize(actor, "refunds.manage");
+    const refund = await createRefund(path[2], await body(request));
+    await audit(actor, "refund.create", refund.id, { orderId: path[2], provider: refund.provider });
+    return reply({ refund });
+  }
+  if (route === "admin/refunds" && method === "GET") {
+    authorize(actor, "refunds.manage");
+    return reply({ refunds: await listRefunds() });
+  }
+  // Resend marketing with per-store consent.
+  if (route === "admin/marketing/contacts" && method === "GET") {
+    authorize(actor, "marketing.view");
+    return reply({ contacts: await listMarketingContacts() });
+  }
+  if (route === "admin/marketing/segments" && method === "POST") {
+    authorize(actor, "marketing.manage");
+    return reply({ segment: await createMarketingSegment(await body(request)) });
+  }
+  if (route === "admin/marketing/broadcasts" && method === "POST") {
+    authorize(actor, "marketing.manage");
+    const broadcast = await createMarketingBroadcast(await body(request));
+    await audit(actor, "marketing.broadcast", broadcast.id);
+    return reply({ broadcast });
+  }
+  if (path.length === 5 && path[1] === "carts" && path[2] === "abandoned" && path[4] === "email" && method === "POST") {
+    authorize(actor, "marketing.manage");
+    return reply({ email: await emailAbandonedCart(path[3]) });
   }
   return null;
 }
