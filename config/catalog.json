@@ -48,6 +48,24 @@
         "sms"
       ]
     },
+    "cross-border-commerce": {
+      "admin": "default",
+      "required": [
+        "commerce"
+      ],
+      "defaults": [
+        "shipping",
+        "notifications",
+        "after-sales"
+      ],
+      "optional": [
+        "authentication",
+        "search",
+        "subscriptions",
+        "entitlements",
+        "sms"
+      ]
+    },
     "content": {
       "admin": "default",
       "defaults": [

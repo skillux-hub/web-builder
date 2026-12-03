@@ -62,6 +62,21 @@ class CompositionTest(unittest.TestCase):
         self.assertNotIn("lib/auth", (path / "tests/business.test.ts").read_text())
         self.assertEqual(state["composition"]["modules"]["payments"]["status"], "pending")
 
+    def test_cross_border_commerce_reuses_commerce_foundation(self):
+        brief = {**self.brief, "websiteType": "cross-border-commerce", "adminRequired": True,
+                 "modules": ["orders", "shipping", "notifications", "after-sales"], "currency": "USD"}
+        path, state = self.generate(brief, "commerce")
+        self.assertEqual(state["brief"]["websiteType"], "cross-border-commerce")
+        self.assertEqual(state["composition"]["websiteType"], "cross-border-commerce")
+        self.assertEqual(state["composition"]["assetLayers"], ["core", "commerce", "admin", "admin-commerce"])
+        modules = state["composition"]["modules"]
+        for name in ["commerce", "shipping", "notifications", "after-sales", "admin"]:
+            self.assertIn(name, modules)
+        self.assertEqual(modules["commerce"]["status"], "scaffolded")
+        self.assertEqual([pack["id"] for pack in state["schemaPacks"]],
+                         ["core-settings", "commerce", "admin"])
+        self.assertTrue((path / "docs/STORE-SETUP.md").is_file())
+
     def test_admin_template_download_is_rejected_before_credentials_or_network(self):
         path, _ = self.generate({**self.brief, "adminRequired": False})
         spec = importlib.util.spec_from_file_location("composition_skillux", ROOT / "scripts/skillux.py")

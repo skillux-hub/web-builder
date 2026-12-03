@@ -20,6 +20,7 @@ Classify by primary customer workflow using [Website types](references/website-t
 | [Landing](references/website-types/landing.md) | Single-page campaigns and simple presentations |
 | [Business](references/website-types/business.md) | Company, services, cases and multi-page portfolios |
 | [Commerce](references/website-types/commerce.md) | Actual online selling/ordering |
+| [Cross-border commerce](references/website-types/cross-border-commerce.md) | 跨境商城： overseas buyers, PayPal/Stripe, international shipping/duties, order email (seller-configured accounts) |
 | [Content](references/website-types/content.md) | Publishing, articles, magazines, portfolios |
 | [Booking](references/website-types/booking.md) | Appointments, reservations, event registration |
 | [Education](references/website-types/education.md) | Courses, enrollment, learning delivery |
