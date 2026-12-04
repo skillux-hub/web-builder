@@ -151,26 +151,17 @@ def create(output, brief, foundation="standard"):
     admin_env = f'ADMIN_EMAIL="admin@local.test"\nADMIN_PASSWORD="{password}"\n' if admin_required else ""
     (output / ".env").write_text(
         'DATABASE_URL="file:./data.sqlite"\n' + admin_env + payment_env, encoding="utf-8")
+    # .env.example single source: copy the commerce asset (with @store-env
+    # metadata comments) so new store variables only need an asset edit.
     commerce_env_example = (
-        'TEST_PAYMENT_SECRET=""\n'
-        '# Commerce operations (optional; unconfigured providers fail closed).\n'
-        '# See docs/STORE-SETUP.md. Never commit real secret keys.\n'
-        'EASYSHIP_API_KEY=\n'
-        'EASYSHIP_API_BASE_URL=https://public-api.easyship.com/2024-09\n'
-        'RESEND_API_KEY=\n'
-        'RESEND_FROM_EMAIL=\n'
-        'STORE_ID=\n'
-        'PAYPAL_MODE=sandbox\n'
-        'PAYPAL_CLIENT_ID=\n'
-        'PAYPAL_CLIENT_SECRET=\n'
-        'PAYPAL_WEBHOOK_ID=\n'
-        'STRIPE_PUBLISHABLE_KEY=\n'
-        'STRIPE_SECRET_KEY=\n'
-        'STRIPE_WEBHOOK_SECRET=\n'
-    ) if foundation == "commerce" else ""
-    (output / ".env.example").write_text(
-        'DATABASE_URL="file:./data.sqlite"\n' + ('ADMIN_EMAIL="admin@local.test"\nADMIN_PASSWORD=""\n' if admin_required else "") +
-        commerce_env_example, encoding="utf-8")
+        (skill / "assets" / "commerce" / ".env.example").read_text(encoding="utf-8")
+        if foundation == "commerce" else ""
+    )
+    if commerce_env_example:
+        (output / ".env.example").write_text(commerce_env_example, encoding="utf-8")
+    else:
+        (output / ".env.example").write_text(
+            'DATABASE_URL="file:./data.sqlite"\n', encoding="utf-8")
     if admin_required:
         (output / "LOCAL_ACCESS.md").write_text(
             "# Local test access\n\nEmail: admin@local.test\n\nPassword: " + password +
