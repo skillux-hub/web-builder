@@ -10,6 +10,7 @@ import { db } from "./db";
 import { BusinessError, text } from "./errors";
 import { envOr, providerJson, requireEnv, type FetchFn } from "./providers";
 import { orders, type Order } from "./schema";
+import { settings } from "./settings";
 
 /**
  * Real store checkout with the seller's own PayPal / Stripe accounts.
@@ -28,22 +29,41 @@ function fetchOf(deps: CheckoutDeps): FetchFn {
   return deps.fetchFn ?? fetch;
 }
 
-export function checkoutStatus() {
+export async function checkoutStatus() {
+  const site = await settings();
+  const paypalConfigured = Boolean(
+    process.env.PAYPAL_CLIENT_ID?.trim() && process.env.PAYPAL_CLIENT_SECRET?.trim(),
+  );
+  const stripeConfigured = Boolean(process.env.STRIPE_SECRET_KEY?.trim());
+  const paypalEnabled = site.paypalEnabled !== false;
+  const stripeEnabled = site.stripeEnabled !== false;
   return {
     paypal: {
-      configured: Boolean(
-        process.env.PAYPAL_CLIENT_ID?.trim() &&
-          process.env.PAYPAL_CLIENT_SECRET?.trim(),
-      ),
+      enabled: paypalEnabled,
+      configured: paypalConfigured,
+      available: paypalEnabled && paypalConfigured,
       mode: process.env.PAYPAL_MODE === "live" ? "live" : "sandbox",
       webhookConfigured: Boolean(process.env.PAYPAL_WEBHOOK_ID?.trim()),
     },
     stripe: {
-      configured: Boolean(process.env.STRIPE_SECRET_KEY?.trim()),
+      enabled: stripeEnabled,
+      configured: stripeConfigured,
+      available: stripeEnabled && stripeConfigured,
       webhookConfigured: Boolean(process.env.STRIPE_WEBHOOK_SECRET?.trim()),
     },
     demo: process.env.DEMO_PAYMENT_MODE === "true",
   };
+}
+
+async function assertChannelEnabled(provider: "paypal" | "stripe") {
+  const site = await settings();
+  const enabled = provider === "paypal" ? site.paypalEnabled !== false : site.stripeEnabled !== false;
+  if (!enabled) {
+    throw new BusinessError(
+      `${provider === "paypal" ? "PayPal" : "Stripe"} checkout is disabled in store settings`,
+      403,
+    );
+  }
 }
 
 const ZERO_DECIMAL = ["JPY", "KRW", "VND", "CLP"];
@@ -122,6 +142,7 @@ export async function createPaypalCheckout(
   token: string,
   deps: CheckoutDeps = {},
 ) {
+  await assertChannelEnabled("paypal");
   const order = await pendingOrder(orderId, token);
   const accessToken = await paypalToken(deps);
   const data = await providerJson(
@@ -329,6 +350,7 @@ export async function createStripeCheckout(
   input: { successUrl?: unknown; cancelUrl?: unknown },
   deps: CheckoutDeps = {},
 ) {
+  await assertChannelEnabled("stripe");
   const order = await pendingOrder(orderId, token);
   const secretKey = requireEnv("STRIPE_SECRET_KEY", "Stripe");
   const siteUrl = envOr("STORE_PUBLIC_URL", "").replace(/\/$/, "");

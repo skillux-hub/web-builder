@@ -21,7 +21,7 @@ async function handle(request: Request, context: Context) {
     const extension = await extensionRoute(request, path);
     if (extension) return extension;
     if (route === "products" && method === "GET") return reply({ products: await products() });
-    if (route === "checkout/status" && method === "GET") return reply(checkoutStatus());
+    if (route === "checkout/status" && method === "GET") return reply(await checkoutStatus());
     if (route === "coupons/validate" && method === "POST") return reply(await validateCouponForItems(await body(request)));
     if (route === "payments/paypal/webhook" && method === "POST") {
       const headers = Object.fromEntries(["paypal-auth-algo","paypal-cert-url","paypal-transmission-id","paypal-transmission-sig","paypal-transmission-time"].map((name) => [name, request.headers.get(name)]));

@@ -279,6 +279,8 @@ export async function saveSettings(
       throw new BusinessError("Invalid low-stock threshold");
     }
     next.lowStockThreshold = n;
+    next.paypalEnabled = input.paypalEnabled !== false;
+    next.stripeEnabled = input.stripeEnabled !== false;
   }
   const value = JSON.stringify(next);
   await batch([
@@ -289,7 +291,7 @@ export async function saveSettings(
     auditQuery(actor, seo ? "seo.save" : "settings.save", "site", {
       fields: seo
         ? ["seoTitle", "seoDescription", "siteUrl", "allowIndexing"]
-        : ["storeName", "contactEmail", "maintenance", "lowStockThreshold"],
+        : ["storeName", "contactEmail", "maintenance", "lowStockThreshold", "paypalEnabled", "stripeEnabled"],
     }),
   ]);
   return next;

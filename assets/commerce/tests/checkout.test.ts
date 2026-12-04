@@ -48,7 +48,7 @@ test("unconfigured providers and simulated payment fail closed", async () => {
   await assert.rejects(() => checkout.createPaypalCheckout(receipt.order.id, receipt.accessToken), /not configured/);
   await assert.rejects(() => checkout.createStripeCheckout(receipt.order.id, receipt.accessToken, {}), /not configured/);
   await assert.rejects(() => commerce.testPayment(receipt.order.id, "demo-event-1", "success"), /Simulated payment is disabled/);
-  assert.equal(checkout.checkoutStatus().demo, false);
+  assert.equal((await checkout.checkoutStatus()).demo, false);
   const order = await commerce.readOrder(receipt.order.id, receipt.accessToken);
   assert.equal(order.status, "PENDING");
 });
@@ -255,4 +255,39 @@ test("tax summary reports gross/net sales by jurisdiction", async () => {
   assert.ok(ca.taxCollectedMinor >= 0);
   const csv = pricing.taxSummaryCsv(summary);
   assert.ok(csv.startsWith("country,state,currency,orders,grossSalesMinor,netSalesMinor,taxCollectedMinor"));
+});
+
+test("PayPal and Stripe can both be enabled; disabled channels are rejected", async () => {
+  process.env.PAYPAL_CLIENT_ID = "test-client";
+  process.env.PAYPAL_CLIENT_SECRET = "test-secret";
+  process.env.STRIPE_SECRET_KEY = "sk_test_channel";
+  const { systemSettings } = schema as any;
+  const setChannels = async (paypalEnabled: boolean, stripeEnabled: boolean) => {
+    const value = JSON.stringify({ paypalEnabled, stripeEnabled });
+    await db.insert(systemSettings).values({ key: "site", value })
+      .onConflictDoUpdate({ target: systemSettings.key, set: { value } });
+  };
+  try {
+    await setChannels(true, true);
+    let status = await checkout.checkoutStatus();
+    assert.equal(status.paypal.available, true);
+    assert.equal(status.stripe.available, true);
+    await setChannels(false, true);
+    status = await checkout.checkoutStatus();
+    assert.equal(status.paypal.available, false);
+    assert.equal(status.stripe.available, true);
+    const v = await variant();
+    const receipt = await commerce.createOrder(input(v), "disabled-paypal-0001");
+    await assert.rejects(
+      () => checkout.createPaypalCheckout(receipt.order.id, receipt.accessToken),
+      /disabled in store settings/,
+    );
+    await setChannels(true, false);
+    await assert.rejects(
+      () => checkout.createStripeCheckout(receipt.order.id, receipt.accessToken, {}),
+      /disabled in store settings/,
+    );
+  } finally {
+    await setChannels(true, true);
+  }
 });

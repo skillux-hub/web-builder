@@ -12,6 +12,8 @@ export const defaultSettings = {
   seoDescription: "Discover our collection and find your next favorite.",
   siteUrl: "",
   allowIndexing: false,
+  paypalEnabled: true,
+  stripeEnabled: true,
 };
 
 export async function settings() {
