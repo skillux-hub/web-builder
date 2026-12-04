@@ -76,3 +76,13 @@ Easyship 不退商品货款；商品退款由店铺后台通过 PayPal/Stripe �
 - 税务注册门槛按**销售额**判断（销售总额与净额），不是按税额。后台税务汇总按辖区与期间统计销售额、净额与已收税额，可导出 CSV。
 - 商家自己负责税务注册、申报与缴纳；店铺后台只提供设置与报表，不代报代缴。Stripe Tax 尚未接入，当前 PayPal 与 Stripe 订单都用后台手动税率。
 - 跨境关税与税费分开：DDP 在结账预收进总价，DDU 由买家收货时支付、订单只记录金额。关税估算来自 Easyship 报价。
+
+## 广告像素与统计（可选）
+
+在店铺环境变量填写后自动加载，未填不加载：
+
+- Meta Pixel：`META_PIXEL_ID`（纯数字）
+- Google Ads：`GOOGLE_ADS_CONVERSION_ID`（`AW-` 开头）+ `GOOGLE_ADS_PURCHASE_LABEL`（Purchase 转化标签）
+- GA4：`GA4_MEASUREMENT_ID`（`G-` 开头）
+
+事件：PageView/page_view、ViewContent/view_item、AddToCart/add_to_cart、InitiateCheckout/begin_checkout、Purchase/purchase（带金额、币种、订单号，按订单号去重；Google Ads 同时发 purchase 转化）。

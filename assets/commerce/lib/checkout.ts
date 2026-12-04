@@ -52,6 +52,7 @@ export async function checkoutStatus() {
       webhookConfigured: Boolean(process.env.STRIPE_WEBHOOK_SECRET?.trim()),
     },
     demo: process.env.DEMO_PAYMENT_MODE === "true",
+    pixels: pixelConfig(),
   };
 }
 
@@ -497,4 +498,18 @@ export async function handleStripeWebhook(
     return { ignored: true, reason: "retryable payment failure" };
   }
   return { ignored: true, reason: `unhandled event ${type}` };
+}
+
+/** 广告像素/统计公开配置：卖家填了才下发，未填为 null，前端不加载。 */
+export function pixelConfig() {
+  const meta = process.env.META_PIXEL_ID?.trim() || "";
+  const ads = process.env.GOOGLE_ADS_CONVERSION_ID?.trim() || "";
+  const label = process.env.GOOGLE_ADS_PURCHASE_LABEL?.trim() || "";
+  const ga4 = process.env.GA4_MEASUREMENT_ID?.trim() || "";
+  return {
+    metaPixelId: /^\d{5,20}$/.test(meta) ? meta : null,
+    googleAdsId: /^AW-\d+$/.test(ads) ? ads : null,
+    googleAdsPurchaseLabel: /^[A-Za-z0-9_-]+$/.test(label) ? label : null,
+    ga4MeasurementId: /^G-[A-Za-z0-9]+$/.test(ga4) ? ga4 : null,
+  };
 }
